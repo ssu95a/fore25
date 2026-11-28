@@ -6625,3 +6625,16 @@ Source attribution: the shown SDI fixture invokes internalActionsOnClose for all
 Recommended correction, subject to separate approval: in the standalone test only, observe completion of the three form resource-release callbacks while the FX runtime is alive, then in bounded harness cleanup shut down the process-owned ThreadPoolManager and call Platform.exit. Preserve all existing assertions and deadlines, and require a natural JVM 0 and runner 0 with the PASS marker. Keep the production executor and SDI close path intact. No correction executed, no regression waiver, no continuation.
 
 Artifacts: target/sec-004-diag/result.csv, dumps.csv, dump-1.stdout and dump-2.stdout, target identity and jcmd stderr files, probe streams, termination.txt, preflight logs, chain and bytecode/runtime hash records. Original evidence remains at target/sec-004-resume. STOP.
+
+
+## Reply SEC-004
+
+Production SHA ddd99fa29ebf1b4683c8c7b9c87747a6e9b83824.
+
+**GREEN.** SEC-004 commit ddd99fa29ebf1b4683c8c7b9c87747a6e9b83824 preserves both the production patch and untracked production source approved before the harness correction. ForeActionUtils owns protected Button/MenuItem projection with separate functional inputs and explicit detach/reconfigure. Raw ControlsFX views retain their original presentation semantics and use the protected invocation guard. SDI resolves registered local grants after afterInit and its callbacks. The offline real shown form fixture verifies independent batches, adapter participation, no per-invocation access, failed refresh isolation and close revocation. The focused invocation mode verified a single actual local ERROR_ON_ACTION dialog.
+
+The standalone harness waits off the FX thread for all three real form resource-release callbacks and disposal, then uses ThreadPoolManager.shutdown before Platform.exit. Corrected ForeActionModel JVM 19784 exited naturally (0x00000000), runner exited 0, timeout false, cleanup and ACT-003 PASS both recorded. The remaining five focused modes also have actual native/outer 0/0 and no timeouts. A report-side marker lookup initially used an incorrect PowerShell positional argument after the JVM had exited. The raw marker was then verified with explicit arguments and the corrected mode was not rerun for that error. Both prior timeout records remain RED and preserved. Candidate input hashes, test-only lifecycle diff and focused raw streams are in target/sec-004-corrected.
+
+Independent rerun from D:\Java\Projects\fore25 with a focused desktop, JDK 25 and offline Maven on PATH:
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File src/test/probes/Test-LegacyGuiSmoke.ps1 -ForeActionModel -SettingsFile "D:\Java\.m2\settings.xml"
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File src/test/probes/Test-LegacyGuiSmoke.ps1 -ForeActionInvocation -SettingsFile "D:\Java\.m2\settings.xml"
