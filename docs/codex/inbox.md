@@ -5337,3 +5337,12 @@ Append Reply SEC-004-DIAG with exact baseline/local candidate identity and hash 
 
 SEC-004 (harness correction and remaining gates) -> SEC-005 -> ACT-022 -> ACT-023A -> ACT-023B -> ACT-023G, under decisions 3adac79634d9efcec7cad4c2a4c9fff98526fba6 and de590f0b4d0995591caba8e6e6264ee8b8d32480 and original Phase III assignment. Preserve atomic security publication and separate task replies. No intermediate approval required within approved scope. Existing task ceilings remain in force; harness diagnosis/correction is a bounded continuation, not a reason to extend the runner deadline. STOP at first new blocker or after ACT-023G. ForeProperty, FXEntity, Binding and Validation Engine are architect-side research only, not authorized implementation in this package. Architect mailbox read-only while Codex runs.
 
+
+
+---
+
+## DECISION — ACT-023A resume after research-file isolation
+
+User confirms both architect-side ForeProperty research probes were moved outside the repository. This explains the previously untracked research source. No clean status or local HEAD is claimed by the architect.
+
+Resume the previously authorized remaining package. First verify correct branch migration/java25-correctness, clean tracked/untracked worktree, exact local ACT-023A candidate 93b34f54a2851541677e7c724c3194dadaa1e0b3 and remote production 85ae30de47d383e542d5ba68eb5d8adb903f5711. Any discrepancy -> STOP; do not remove, stage, stash or reset user files. Preserve prior evidence. Fresh independent desktop preflight, exact candidate full gate and final scoped ABI check, then publish ACT-023A if GREEN. Continue ACT-023B -> ACT-023G under existing decisions, including native exit evidence, frozen fixtures where required, separate commits/replies and STOP at first new blocker or final gate. No retry-to-green, no relaxed assertions, no force push. ForeProperty/FXEntity/Binding/Validation remain architect-side research only, outside the repository. No new scope authorized.
