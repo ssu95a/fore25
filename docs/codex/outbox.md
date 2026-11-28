@@ -6679,3 +6679,16 @@ Fresh focus preflight and exact full suite 80/80 passed with actual native/outer
 
 Independent rerun from D:\Java\Projects\fore25 with JDK 25 and Maven offline after focus preflight:
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File src/test/probes/Test-LegacyGuiSmoke.ps1 -ActionMapMarkView -SettingsFile "D:\Java\.m2\settings.xml"
+
+
+## Reply ACT-023B
+
+Production SHA 93b34f54a2851541677e7c724c3194dadaa1e0b3.
+
+**NO_CHANGE.** Exact production remains 93b34f54a2851541677e7c724c3194dadaa1e0b3. No equivalent table presentation/keyboard pair was established in this checkout without changing a legacy contract.
+
+Global F8 is a legacy Scene FILTER action. Its table branch resolves the adapter from event target or logical control, requires ISQLDataSet and enableF7FilterDialog, and invokes the event-target controller's virtual onRefreshData(adapter) or the adapter fallback. The filter toolbar selects a node-local IAction by REFRESH type and invokes it with a toolbar JInvEvent; it does not select the global F8 action. General JInvTable toolbars likewise use configured local actions, including before-action wrappers and legacy admission. FilterListController's registered REFRESH updates form/block/user parameters before executing the query. ViewFilterGroupController's REFRESH calls the table query directly, without the F8 enablement check or virtual onRefreshData override. Even where the default controller ultimately issues the same query, the exposed conditions and override route differ. The F7 dialog confirmation callback shares the virtual reload hook but additionally clears selection and focus and runs only after operator confirmation. The parameter toolbar has separate behavior.
+
+Old JInvTreeTable F8 rebuilds a root through AdapterTreeItem.refreshTree, including filter clearing. JInvTreeTableEx's presentation REFRESH queries TSFXAdapter, a different operation and view. No tree migration, keyboard priority change, new permission mapping, or query/UI behavior change. F7 and Shift+F8 remain as before.
+
+Source evidence: target/act-023b-validation/entrypoints.txt and the inspected JInvKeyboardManager, JInvTable, JInvFilterToolBar, ViewFilterGroupController, FilterListController, AdapterTreeItem and TSFXAdapter call paths. With no code candidate, no new REFRESH-specific runtime fixture or DB behavior claim was made. Continue ACT-023G under the approved final gate.
