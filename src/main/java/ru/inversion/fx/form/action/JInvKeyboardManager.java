@@ -883,7 +883,7 @@ public class JInvKeyboardManager {
             DSFXAdapter adapter = Controls.getDsAdapterFromControl(param.getEvent().getTarget());
 
             if (adapter != null && adapter.isEnableMark()) {
-                adapter.revertMarkCurrentRow();
+                adapter.invokeMarkCurrentRow();
             }
 
             param.getEvent().consume();

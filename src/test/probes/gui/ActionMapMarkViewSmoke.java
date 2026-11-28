@@ -7,6 +7,8 @@ import javafx.collections.FXCollections;
 import javafx.event.Event;
 import javafx.scene.Scene;
 import javafx.scene.control.ButtonBase;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.VBox;
@@ -17,12 +19,14 @@ import ru.inversion.dataset.mark.IMarkable;
 import ru.inversion.fx.app.BaseApp;
 import ru.inversion.fx.app.service.ViewPrefAppService;
 import ru.inversion.fx.form.action.JInvAction;
+import ru.inversion.fx.form.action.JInvKeyboardManager;
 import ru.inversion.fx.form.controls.JInvTable;
 import ru.inversion.fx.form.controls.dsbar.Part_MarkButtons;
 
 public final class ActionMapMarkViewSmoke {
     private static final class App extends BaseApp {
         static void install() { g_app = new App(); }
+        @Override public String getAppID() { return "ForeMarkSmoke"; }
 
         @Override
         public ViewPrefAppService getViewPrefService() {
@@ -79,6 +83,7 @@ public final class ActionMapMarkViewSmoke {
         stage.setScene(new Scene(root, 450, 300));
         adapter.bindTable(rows, table, true);
         table.initMouse();
+        JInvKeyboardManager.initKeyBoard(stage.getScene());
         var first = new Part_MarkButtons(adapter, toolbarBundle);
         var second = new Part_MarkButtons(adapter, toolbarBundle);
         root.getChildren().addAll(first.createControlPane(), second.createControlPane());
@@ -91,29 +96,51 @@ public final class ActionMapMarkViewSmoke {
                     && firstButton.getTooltip().getText().equals(toolbarBundle.getString("MARK")),
                     "legacy button handler, tooltip, icon descriptor and pre-login graphic");
             require(adapter.peekActionMap() == null, "view construction does not fill registry");
-            firstButton.fire();
+            table.requestFocus();
+            require(stage.getScene().getFocusOwner() == table, "actual table focus owner");
+            adapter.setEnableMark(false);
+            press(table, KeyCode.INSERT);
+            require(adapter.peekActionMap() == null && adapter.calls == 0, "unsupported keyboard mark stays lazy");
+            adapter.setEnableMark(true);
+            press(table, KeyCode.INSERT);
             var map = adapter.peekActionMap();
             var operation = map.getLocal(DSFXAdapter.ACTION_MARK_CURRENT_ROW);
-            require(rows.isMarkCurrentRow() && rows.toggles == 1 && adapter.calls == 1, "first view marks once");
+            require(rows.isMarkCurrentRow() && rows.toggles == 1 && adapter.calls == 1 && operation != null,
+                    "keyboard-first Scene handler marks once through the registry");
+            press(table, KeyCode.SPACE);
+            require(!rows.isMarkCurrentRow() && rows.toggles == 2 && adapter.calls == 2,
+                    "table and Scene handlers do not double-toggle");
+            firstButton.fire();
+            require(rows.isMarkCurrentRow() && rows.toggles == 3 && adapter.calls == 3, "first view marks once");
             secondButton.fire();
-            require(!rows.isMarkCurrentRow() && rows.toggles == 2 && adapter.calls == 2
+            require(!rows.isMarkCurrentRow() && rows.toggles == 4 && adapter.calls == 4
                     && map.getLocal(DSFXAdapter.ACTION_MARK_CURRENT_ROW) == operation, "same operation in second view");
             Event.fireEvent(table, new MouseEvent(MouseEvent.MOUSE_CLICKED, 5, 5, 5, 5, MouseButton.PRIMARY, 1,
                     false, true, false, false, false, false, false, false, false, true, null));
-            require(rows.isMarkCurrentRow() && rows.toggles == 3 && adapter.calls == 3, "table path marks once");
+            require(rows.isMarkCurrentRow() && rows.toggles == 5 && adapter.calls == 5, "table path marks once");
             operation.setDisabled(true);
             firstButton.fire();
-            require(rows.toggles == 3 && adapter.calls == 3, "disabled operation rejects either view");
+            press(table, KeyCode.INSERT);
+            require(rows.toggles == 5 && adapter.calls == 5, "disabled operation rejects view and keyboard");
             operation.setDisabled(false);
+            firstButton.requestFocus();
+            press(firstButton, KeyCode.INSERT);
+            require(rows.toggles == 5 && adapter.calls == 5, "non-table shortcut does not mark");
+            table.requestFocus();
             adapter.close();
             operation.handle(null);
             secondButton.fire();
-            require(rows.toggles == 3 && adapter.calls == 3 && firstButton.getOnAction() == legacyHandler,
+            press(table, KeyCode.INSERT);
+            require(rows.toggles == 5 && adapter.calls == 5 && firstButton.getOnAction() == legacyHandler,
                     "retained operation and view cannot mutate closed adapter");
         } finally {
             adapter.close();
             stage.close();
         }
+    }
+
+    private static void press(javafx.scene.Node target, KeyCode code) {
+        Event.fireEvent(target, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", code, false, false, false, false));
     }
 
     public static void main(String[] args) throws Exception {
