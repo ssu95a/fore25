@@ -4,12 +4,16 @@ import javafx.event.ActionEvent;
 import javafx.scene.input.KeyCombination;
 import javafx.scene.input.KeyEvent;
 import org.controlsfx.control.action.Action;
+import ru.inversion.fx.app.AlertException;
+import ru.inversion.fx.app.es.JInvErrorService;
+import ru.inversion.fx.app.sec.SecurityStrategyEnum;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.ResourceBundle;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -22,6 +26,7 @@ public final class ForeAction extends Action {
     private final StandardAction standardType;
     private Grant grant;
     private Object registries;
+    private SecurityStrategyEnum securityStrategy = SecurityStrategyEnum.DISABLE;
     private IconSpec icon;
     private List<KeyCombination> alternatives = List.of();
 
@@ -47,8 +52,20 @@ public final class ForeAction extends Action {
             Permission permission = permission();
             if (permission == Permission.UNRESTRICTED || permission == Permission.ALLOWED) {
                 ActionInvocation.invoke(handler, Consumer::accept, event);
+            } else if (securityStrategy == SecurityStrategyEnum.ERROR_ON_ACTION) {
+                String message = ResourceBundle.getBundle("fore").getString("ERROR_SECURITY_ACTION")
+                        .formatted(getGrantId());
+                JInvErrorService.handleException(event == null ? null : event.getSource(), new AlertException(message));
             }
         });
+    }
+
+    public SecurityStrategyEnum getSecurityStrategy() {
+        return securityStrategy;
+    }
+
+    public void setSecurityStrategy(SecurityStrategyEnum strategy) {
+        securityStrategy = Objects.requireNonNull(strategy, "strategy");
     }
 
     public Integer getGrantId() {

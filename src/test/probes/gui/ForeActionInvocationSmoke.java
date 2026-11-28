@@ -49,6 +49,28 @@ public final class ForeActionInvocationSmoke {
             item.fire();
             check(received.size() == 4 && replacement.size() == 1 && replacement.getFirst().getSource() == item,
                     "live replacement in configured view");
+            var scope = new ru.inversion.fore.form.action.ActionMap();
+            action.setGrantId(42);
+            scope.put("protected", action);
+            var grants = new java.util.concurrent.atomic.AtomicInteger();
+            var manager = new ru.inversion.fore.form.action.ActionSecurityManager(request -> {
+                int call = grants.incrementAndGet();
+                request.put(42, call == 2);
+            });
+            manager.resolve(java.util.List.of(scope));
+            item.fire();
+            button.fire();
+            action.handle(direct);
+            check(replacement.size() == 1 && grants.get() == 1, "resolved denial blocks all attempts without DB");
+            manager.resolve(java.util.List.of(scope));
+            item.fire();
+            button.fire();
+            action.handle(direct);
+            check(replacement.size() == 4 && grants.get() == 2, "allowed routes preserve all original sources");
+            action.setDisabled(true);
+            item.fire();
+            action.handle(direct);
+            check(replacement.size() == 4 && grants.get() == 2, "granted action still honors functional disabled");
         } finally {
             stage.hide();
         }

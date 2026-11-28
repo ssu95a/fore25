@@ -144,6 +144,15 @@ public final class ActionKeyContextSmoke {
             SceneKeyManager.getActionMap(scene, JInvEvent.PlaceType.FILTER);
             press(right, KeyCode.F5, false);
             require(nativeCalls.get() == 1 && observed.size() == 9, "legacy registration shares native dispatcher");
+            other.setGrantId(950);
+            press(right, KeyCode.F5, false);
+            require(nativeCalls.get() == 1 && observed.size() == 9,
+                    "permissive external predicate cannot run an unresolved action or fall through");
+            var manager = new ru.inversion.fore.form.action.ActionSecurityManager(
+                    grants -> grants.replaceAll((id, old) -> false));
+            manager.resolve(List.of(sibling));
+            press(right, KeyCode.F5, false);
+            require(nativeCalls.get() == 1 && observed.size() == 9, "denied native action reserves the key");
             binder.close();
             press(right, KeyCode.F5, false);
             require(nativeCalls.get() == 2 && observed.size() == 9, "close releases native shortcut");
