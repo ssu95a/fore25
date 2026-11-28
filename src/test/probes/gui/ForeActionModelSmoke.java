@@ -22,6 +22,7 @@ public final class ForeActionModelSmoke {
     }
 
     static void run() {
+        batchGrants();
         var received = new ArrayList<ActionEvent>();
         var action = ForeActions.create(StandardAction.REFRESH, received::add);
         var independent = ForeActions.create(StandardAction.REFRESH, e -> {});
@@ -114,6 +115,95 @@ public final class ForeActionModelSmoke {
         } finally {
             stage.hide();
         }
+    }
+
+    private static void batchGrants() {
+        var form = new ru.inversion.fore.form.action.ActionMap();
+        var adapter = new ru.inversion.fore.form.action.ActionMap();
+        var other = new ru.inversion.fore.form.action.ActionMap();
+        var calls = new ArrayList<java.util.Set<Integer>>();
+        var effects = new java.util.concurrent.atomic.AtomicInteger();
+        var behavior = new java.util.concurrent.atomic.AtomicReference<
+                java.util.function.Consumer<java.util.Map<Integer, Boolean>>>(grants ->
+                grants.replaceAll((id, ignored) -> id % 2 == 0));
+        var manager = new ru.inversion.fore.form.action.ActionSecurityManager(grants -> {
+            calls.add(java.util.Set.copyOf(grants.keySet()));
+            behavior.get().accept(grants);
+        });
+        manager.resolve(List.of(form));
+        check(calls.isEmpty(), "empty scope avoids provider");
+        for (int id = 0; id < 100; id++) {
+            var action = ForeActions.custom("grant", event -> effects.incrementAndGet());
+            action.setGrantId(id);
+            form.put(id, action);
+        }
+        var allowed = form.getLocal(2);
+        adapter.put("shared", allowed);
+        form.put("alias", allowed);
+        var duplicate = ForeActions.custom("same grant", event -> {});
+        duplicate.setGrantId(2);
+        adapter.put("duplicate", duplicate);
+        check(calls.isEmpty(), "registration and metadata do not resolve");
+        manager.resolve(List.of(form, adapter, form));
+        check(calls.size() == 1 && calls.getFirst().size() == 100, "one batch for one hundred distinct grants");
+        allowed.handle(null);
+        form.getLocal(1).handle(null);
+        check(effects.get() == 1 && calls.size() == 1, "allowed and denied use in-memory decision");
+
+        var late = ForeActions.custom("late", event -> effects.incrementAndGet());
+        late.setGrantId(102);
+        adapter.put("late", late);
+        late.handle(null);
+        check(effects.get() == 1 && calls.size() == 1, "late action stays unresolved");
+        manager.resolve(List.of(form, adapter));
+        check(calls.getLast().size() == 101 && calls.size() == 2, "explicit refresh includes late grant");
+        var separate = ForeActions.custom("independent form", event -> {});
+        separate.setGrantId(2);
+        other.put("separate", separate);
+        manager.resolve(List.of(other));
+        check(calls.size() == 3 && calls.getLast().equals(java.util.Set.of(2)), "separate scope queries independently");
+        other.retire();
+        check(separate.permission() == ru.inversion.fore.form.action.ForeAction.Permission.UNKNOWN, "retired registry revokes");
+        var reopened = new ru.inversion.fore.form.action.ActionMap();
+        reopened.put("reopened", separate);
+        manager.resolve(List.of(reopened));
+        check(calls.size() == 4, "reopen resolves again");
+        reopened.put("foreign", allowed);
+        try {
+            manager.resolve(List.of(form, adapter));
+            throw new AssertionError("foreign registration was accepted");
+        } catch (IllegalStateException expected) {
+            check(calls.size() == 4 && allowed.permission() == ru.inversion.fore.form.action.ForeAction.Permission.UNKNOWN,
+                    "cross-form shared action invalidates without provider");
+        }
+        reopened.remove("foreign");
+        behavior.set(grants -> grants.put(2, true));
+        try {
+            manager.resolve(List.of(form, adapter));
+            throw new AssertionError("partial response accepted");
+        } catch (IllegalStateException expected) {
+            allowed.handle(null);
+            late.handle(null);
+            check(effects.get() == 1, "partial response publishes no grants");
+        }
+        var failure = new IllegalArgumentException("provider failure");
+        behavior.set(grants -> { throw failure; });
+        try {
+            manager.resolve(List.of(reopened));
+            throw new AssertionError("provider failure swallowed");
+        } catch (IllegalArgumentException expected) {
+            check(expected == failure && separate.permission() == ru.inversion.fore.form.action.ForeAction.Permission.UNKNOWN,
+                    "failed refresh invalidates previous allowance");
+        }
+        behavior.set(grants -> {
+            allowed.setGrantId(500);
+            adapter.retire();
+            grants.replaceAll((id, ignored) -> true);
+        });
+        manager.resolve(List.of(form, adapter));
+        late.handle(null);
+        allowed.handle(null);
+        check(effects.get() == 1, "retirement or grant change during batch rejects stale results");
     }
 
     public static void main(String[] args) throws Exception {

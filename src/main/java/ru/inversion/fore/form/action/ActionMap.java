@@ -26,7 +26,12 @@ public final class ActionMap {
                 throw new IllegalArgumentException("ActionMap parent cycle");
             }
         }
-        this.parent = parent;
+        if (this.parent != parent) {
+            this.parent = parent;
+            if (local != null) {
+                local.values().forEach(ForeAction::invalidatePermission);
+            }
+        }
     }
 
     public ForeAction get(Comparable<?> key) {
@@ -71,7 +76,12 @@ public final class ActionMap {
         if (local == null) {
             local = new TreeMap<>(ActionMap::compare);
         }
-        return local.put(canonical, action);
+        ForeAction previous = local.put(canonical, action);
+        if (previous != action) {
+            action.register(this);
+            unregisterRemoved(previous);
+        }
+        return previous;
     }
 
     public ForeAction remove(Comparable<?> key) {
@@ -87,6 +97,7 @@ public final class ActionMap {
             return null;
         }
         ForeAction removed = local.remove(key);
+        unregisterRemoved(removed);
         if (local.isEmpty()) {
             local = null;
         }
@@ -94,7 +105,16 @@ public final class ActionMap {
     }
 
     public void clear() {
-        local = null;
+        if (local != null) {
+            local.values().forEach(action -> action.unregister(this));
+            local = null;
+        }
+    }
+
+    private void unregisterRemoved(ForeAction action) {
+        if (action != null && !local.containsValue(action)) {
+            action.unregister(this);
+        }
     }
 
     public int size() {
@@ -104,7 +124,7 @@ public final class ActionMap {
     /** Освобождает регистрации и отсоединяет реестр от родителя при закрытии владельца. */
     public void retire() {
         retired = true;
-        local = null;
+        clear();
         parent = null;
     }
 

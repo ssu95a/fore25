@@ -6,8 +6,11 @@ import javafx.scene.input.KeyEvent;
 import org.controlsfx.control.action.Action;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /** Состояние одной операции и её представление для ControlsFX. */
@@ -18,6 +21,7 @@ public final class ForeAction extends Action {
 
     private final StandardAction standardType;
     private Grant grant;
+    private Object registries;
     private IconSpec icon;
     private List<KeyCombination> alternatives = List.of();
 
@@ -54,7 +58,7 @@ public final class ForeAction extends Action {
     /** A new grant starts unresolved. Null explicitly declares an unrestricted action. */
     public void setGrantId(Integer id) {
         if (!Objects.equals(getGrantId(), id)) {
-            grant = id == null ? null : new Grant(id);
+            grant = id == null ? null : new Grant(id, Permission.UNKNOWN);
         }
     }
 
@@ -62,13 +66,62 @@ public final class ForeAction extends Action {
         return grant == null ? Permission.UNRESTRICTED : grant.permission;
     }
 
-    private static final class Grant {
-        private final Integer id;
-        private final Permission permission = Permission.UNKNOWN;
+    record Grant(Integer id, Permission permission) {}
 
-        private Grant(Integer id) {
-            this.id = id;
+    Grant invalidatePermission() {
+        if (grant != null) {
+            grant = new Grant(grant.id, Permission.UNKNOWN);
         }
+        return grant;
+    }
+
+    void resolvePermission(Grant expected, boolean allowed) {
+        if (grant == expected) {
+            grant = new Grant(expected.id, allowed ? Permission.ALLOWED : Permission.DENIED);
+        }
+    }
+
+    void register(ActionMap map) {
+        if (registries == null) {
+            registries = map;
+        } else if (registries instanceof ActionMap old) {
+            if (old == map) {
+                return;
+            }
+            Set<ActionMap> shared = Collections.newSetFromMap(new IdentityHashMap<>());
+            shared.add(old);
+            shared.add(map);
+            registries = shared;
+        } else if (!sharedRegistries().add(map)) {
+            return;
+        }
+        invalidatePermission();
+    }
+
+    void unregister(ActionMap map) {
+        if (registries == map) {
+            registries = null;
+        } else if (registries instanceof Set<?> && sharedRegistries().remove(map)) {
+            if (sharedRegistries().size() == 1) {
+                registries = sharedRegistries().iterator().next();
+            }
+        } else {
+            return;
+        }
+        invalidatePermission();
+    }
+
+    boolean registeredWithin(Set<ActionMap> maps) {
+        return switch (registries) {
+            case ActionMap map -> maps.contains(map);
+            case Set<?> shared -> maps.containsAll(shared);
+            case null, default -> false;
+        };
+    }
+
+    @SuppressWarnings("unchecked")
+    private Set<ActionMap> sharedRegistries() {
+        return (Set<ActionMap>) registries;
     }
 
     /** Возвращает стандартный тип или null для пользовательской операции. */

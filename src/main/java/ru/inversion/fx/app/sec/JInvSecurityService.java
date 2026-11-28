@@ -229,8 +229,20 @@ public class JInvSecurityService {
 
             final List<Integer> retList = call_ActList.get("retList");
 
-            for( int i = 0; i < idList.size(); i++ )
-                 actIDlist.put( idList.get(i), retList.get(i) != 0 );
+            if (retList == null || retList.size() != idList.size()) {
+                throw new IllegalStateException("Unexpected action grant response length");
+            }
+            boolean[] decisions = new boolean[idList.size()];
+            for (int i = 0; i < decisions.length; i++) {
+                Integer value = retList.get(i);
+                if (value == null) {
+                    throw new IllegalStateException("Missing action grant decision");
+                }
+                decisions[i] = value != 0;
+            }
+            for (int i = 0; i < decisions.length; i++) {
+                actIDlist.put(idList.get(i), decisions[i]);
+            }
         }
         catch( Throwable th ) {
             throw new RuntimeException( Tags.PRODUCT_LABEL + "Error on call 'isActList'", th );
