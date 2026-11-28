@@ -86,6 +86,25 @@ public final class ForeActionModelSmoke {
             check(received.size() == 3 && received.get(0).getSource() == button
                     && received.get(1).getSource() == item && received.getLast() == direct, "view sources and direct identity");
             check(button.getTooltip().getText().equals("hint") && item.getText().equals("updated"), "observable view updates");
+            var actions = new ru.inversion.fore.form.action.ActionMap();
+            actions.put(42, action);
+            check(action.permission() == ru.inversion.fore.form.action.ForeAction.Permission.UNRESTRICTED
+                    && action.getGrantId() == null, "integer registry ID is independent of grant");
+            action.setGrantId(100);
+            check(action.permission() == ru.inversion.fore.form.action.ForeAction.Permission.UNKNOWN
+                    && !action.isDisabled(), "protected metadata leaves functional enablement intact");
+            button.fire();
+            item.fire();
+            action.handle(direct);
+            action.setHandler(received::add);
+            action.handle(direct);
+            check(received.size() == 3, "unresolved grant blocks existing and replacement handlers");
+            action.setGrantId(200);
+            check(action.getGrantId() == 200 && action.permission() == ru.inversion.fore.form.action.ForeAction.Permission.UNKNOWN
+                    && action.standardType() == StandardAction.REFRESH, "changing grant invalidates admission");
+            action.setGrantId(null);
+            action.handle(direct);
+            check(received.size() == 4 && received.getLast() == direct, "explicitly unrestricted action executes");
             ActionUtils.unconfigureButton(button);
             ActionUtils.unconfigureMenuItem(item);
             action.setText("detached");

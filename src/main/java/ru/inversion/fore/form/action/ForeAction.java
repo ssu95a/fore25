@@ -12,12 +12,17 @@ import java.util.function.Consumer;
 
 /** Состояние одной операции и её представление для ControlsFX. */
 public final class ForeAction extends Action {
+    public enum Permission {
+        UNRESTRICTED, UNKNOWN, ALLOWED, DENIED
+    }
+
     private final StandardAction standardType;
+    private Grant grant;
     private IconSpec icon;
     private List<KeyCombination> alternatives = List.of();
 
     ForeAction(StandardAction type, String text, Consumer<ActionEvent> handler) {
-        super(text, adapt(handler));
+        super(text, Objects.requireNonNull(handler, "handler"));
         standardType = type;
         if (type != null) {
             setLongText(type.tooltip());
@@ -28,12 +33,42 @@ public final class ForeAction extends Action {
 
     /** Заменяет функциональный обработчик, не меняя состояние представления. */
     public void setHandler(Consumer<ActionEvent> handler) {
-        setEventHandler(adapt(handler));
+        setEventHandler(Objects.requireNonNull(handler, "handler"));
     }
 
-    private static Consumer<ActionEvent> adapt(Consumer<ActionEvent> handler) {
-        Objects.requireNonNull(handler, "handler");
-        return event -> ActionInvocation.invoke(handler, Consumer::accept, event);
+    // ControlsFX calls this virtual setter from its constructor and uses its result in final handle().
+    @Override
+    protected void setEventHandler(Consumer<ActionEvent> handler) {
+        super.setEventHandler(handler == null ? null : event -> {
+            Permission permission = permission();
+            if (permission == Permission.UNRESTRICTED || permission == Permission.ALLOWED) {
+                ActionInvocation.invoke(handler, Consumer::accept, event);
+            }
+        });
+    }
+
+    public Integer getGrantId() {
+        return grant == null ? null : grant.id;
+    }
+
+    /** A new grant starts unresolved. Null explicitly declares an unrestricted action. */
+    public void setGrantId(Integer id) {
+        if (!Objects.equals(getGrantId(), id)) {
+            grant = id == null ? null : new Grant(id);
+        }
+    }
+
+    public Permission permission() {
+        return grant == null ? Permission.UNRESTRICTED : grant.permission;
+    }
+
+    private static final class Grant {
+        private final Integer id;
+        private final Permission permission = Permission.UNKNOWN;
+
+        private Grant(Integer id) {
+            this.id = id;
+        }
     }
 
     /** Возвращает стандартный тип или null для пользовательской операции. */
