@@ -34,6 +34,7 @@ public final class ActionKeyBinder implements AutoCloseable {
 
     private final Scene scene;
     private Predicate<? super ForeAction> authorized;
+    private Object resolvedOwner;
     private final EventHandler<KeyEvent> filter = event -> dispatch(event, true);
     private final EventHandler<KeyEvent> handler = event -> dispatch(event, false);
     private boolean filtering;
@@ -57,6 +58,23 @@ public final class ActionKeyBinder implements AutoCloseable {
         binder.authorized = authorized;
         binder.install(true);
         return binder;
+    }
+
+    /** Enables native dispatch using ForeAction's own admission for one SDI Scene lifetime. */
+    public static Runnable attachResolved(Scene scene) {
+        var binder = owner(Objects.requireNonNull(scene, "scene"));
+        if (binder.resolvedOwner != null) {
+            throw new IllegalStateException("Scene already has an SDI keyboard owner");
+        }
+        Object lifetime = new Object();
+        binder.resolvedOwner = lifetime;
+        binder.install(true);
+        return () -> {
+            if (binder.resolvedOwner == lifetime) {
+                binder.resolvedOwner = null;
+                binder.releaseUnusedFilter();
+            }
+        };
     }
 
     private static ActionKeyBinder owner(Scene scene) {
@@ -108,7 +126,8 @@ public final class ActionKeyBinder implements AutoCloseable {
         if (event.isConsumed()) {
             return;
         }
-        if (filter && authorized != null && event.getEventType() == KeyEvent.KEY_PRESSED && dispatchNative(event)) {
+        if (filter && (resolvedOwner != null || authorized != null)
+                && event.getEventType() == KeyEvent.KEY_PRESSED && dispatchNative(event)) {
             return;
         }
         var properties = scene.getProperties();
@@ -211,8 +230,8 @@ public final class ActionKeyBinder implements AutoCloseable {
             map.forEachLocal(match);
             if (match.command != null) {
                 event.consume();
-                if (!match.ambiguous && ActionInvocation.admit(match.command,
-                        action -> !action.isDisabled(), authorized::test) == ActionInvocation.Admission.ALLOWED) {
+                if (!match.ambiguous && !match.command.isDisabled()
+                        && (authorized == null || authorized.test(match.command))) {
                     ActionInvocation.invoke(match.command, ForeAction::handle, new ActionEvent(start, event.getTarget()));
                 }
                 return true;
@@ -263,7 +282,11 @@ public final class ActionKeyBinder implements AutoCloseable {
     @Override
     public void close() {
         authorized = null;
-        if (filtering && !legacyFilter) {
+        releaseUnusedFilter();
+    }
+
+    private void releaseUnusedFilter() {
+        if (filtering && !legacyFilter && authorized == null && resolvedOwner == null) {
             scene.removeEventFilter(KeyEvent.ANY, filter);
             filtering = false;
         }

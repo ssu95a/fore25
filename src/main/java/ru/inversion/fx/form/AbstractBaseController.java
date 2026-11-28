@@ -287,6 +287,7 @@ public class AbstractBaseController<T> implements Initializable, IFormStateListe
      */
     private FormWait formWait;
     private ActionMap actionMap;
+    private Runnable releaseNativeKeys;
 
     /**
      * Флаг для включения функционала работы IChoiceControl для выбора какого-либо значения
@@ -712,6 +713,7 @@ public class AbstractBaseController<T> implements Initializable, IFormStateListe
      */
     public void setViewContext(ViewContext viewContext, boolean overrideExistingName) {
         if (this.viewContext != null && this.viewContext != viewContext) {
+            releaseNativeKeys();
             localActionScopes().forEach(ActionMap::invalidateLocalPermissions);
         }
         this.viewContext = viewContext;
@@ -1737,10 +1739,22 @@ public class AbstractBaseController<T> implements Initializable, IFormStateListe
         initTitle();
 
         initTextCaretKeeper();
+        if (viewContext.getStage() != null && getLifeCycleState() == LifeCycleStateEnum.AFTER_INIT) {
+            releaseNativeKeys();
+            releaseNativeKeys = ru.inversion.fore.form.action.ActionKeyBinder.attachResolved(
+                    viewContext.getStage().getScene());
+        }
 
         timeCheck.fixTime("INTERNAL_AFTER_INIT_2");
 
         timeCheck.printTime();
+    }
+
+    private void releaseNativeKeys() {
+        if (releaseNativeKeys != null) {
+            releaseNativeKeys.run();
+            releaseNativeKeys = null;
+        }
     }
 
     /** Resolves the current local native action grants, including deliberate late registrations. */
@@ -1992,6 +2006,7 @@ public class AbstractBaseController<T> implements Initializable, IFormStateListe
         try {
             logger.trace("internalActionsOnClose");
 
+            releaseNativeKeys();
             localActionScopes().forEach(ActionMap::invalidateLocalPermissions);
             if (formWait != null) {
                 formWait.retire();

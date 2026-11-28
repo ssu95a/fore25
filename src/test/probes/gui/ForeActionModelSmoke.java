@@ -221,9 +221,11 @@ public final class ForeActionModelSmoke {
             }
             command = ForeActions.custom("form", event -> executions++);
             command.setGrantId(41);
+            command.setAccelerator(new KeyCodeCombination(KeyCode.F11));
             getActionMap().put("form", command);
             adapterCommand = ForeActions.custom("adapter", event -> executions++);
             adapterCommand.setGrantId(42);
+            adapterCommand.setAccelerator(new KeyCodeCombination(KeyCode.F12));
             adapter.getActionMap().put("adapter", adapterCommand);
             command.handle(null);
             adapterCommand.handle(null);
@@ -285,6 +287,19 @@ public final class ForeActionModelSmoke {
             first.command.handle(null);
             first.adapterCommand.handle(null);
             check(first.executions == 2 && app.batches.size() == 2, "resolved form and adapter use the in-memory result");
+            var fallback = new java.util.concurrent.atomic.AtomicInteger();
+            first.stage.getScene().getAccelerators().put(new KeyCodeCombination(KeyCode.F12), fallback::incrementAndGet);
+            press(first.root, KeyCode.F11);
+            press(first.table, KeyCode.F12);
+            check(first.executions == 4 && second.executions == 0 && fallback.get() == 0 && app.batches.size() == 2,
+                    "SDI initializes native dispatch using local form and adapter permissions");
+            try (var restriction = ru.inversion.fore.form.action.ActionKeyBinder.attach(
+                    first.stage.getScene(), action -> action != first.command)) {
+                press(first.root, KeyCode.F11);
+                check(first.executions == 4, "explicit Scene restriction still governs the SDI route");
+            }
+            press(first.root, KeyCode.F11);
+            check(first.executions == 5, "closing the explicit restriction leaves SDI activation owned by the form");
             app.fail = true;
             try {
                 first.refreshActionPermissions();
@@ -292,8 +307,10 @@ public final class ForeActionModelSmoke {
             } catch (IllegalStateException expected) {
                 first.command.handle(null);
                 first.adapterCommand.handle(null);
+                press(first.table, KeyCode.F12);
                 second.command.handle(null);
-                check(first.executions == 2 && second.executions == 1 && app.batches.size() == 3, "refresh fails closed only for its own form");
+                check(first.executions == 5 && fallback.get() == 0 && second.executions == 1 && app.batches.size() == 3,
+                        "failed refresh reserves the native shortcut without exceeding the form's grant scope");
             }
         } finally {
             empty.dispose();
@@ -302,7 +319,13 @@ public final class ForeActionModelSmoke {
         }
         second.command.handle(null);
         second.adapterCommand.handle(null);
+        press(second.table, KeyCode.F12);
         check(second.executions == 1, "SDI close revokes both scopes");
+    }
+
+    private static void press(javafx.scene.Node target, KeyCode key) {
+        javafx.event.Event.fireEvent(target, new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED,
+                "", "", key, false, false, false, false));
     }
 
     private static final class Cleanup implements AutoCloseable {
