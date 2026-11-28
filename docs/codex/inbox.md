@@ -5295,3 +5295,25 @@ Start at exact clean baseline; no competing work. Each task: separate Reply, sco
 - SEC-001..003 focused reports did not independently record child JVM signed exit/PID. Keep those reports as limited evidence; repeat required focused probes with full native/outer exit, PID, marker, timeout and raw stream capture before final publication, with fresh focus preflight. Do not promote prior focused wrapper exits to native evidence. Full regression, ABI and frozen gates still mandatory. Preserve local commits and atomic publication discipline; no incomplete security publication.
 - Resume SEC-004, then SEC-005, ACT-022, ACT-023A, ACT-023B, ACT-023G in order under decision 3adac79634d9efcec7cad4c2a4c9fff98526fba6 and original Phase III assignment. No new ACT-024/025 work beyond the minimum presentation adapter necessary here. All existing ceilings, STOP rules, exact-SHA evidence and publication rules remain in force. STOP after ACT-023G or any new blocker. No further confirmation needed for the approved scope.
 
+
+
+---
+
+## DECISION — SEC-004-DIAG
+
+**USER APPROVED / ACTIVE — diagnostic only.** Resolves the request to investigate the focused shutdown timeout in Reply SEC-004 continuation at mailbox 487d8ac628ab1814ef353b1b58d51c540058ddab. Production remains 2cabd4432ea2d30e2988514cc8266d31cea3a11c. Local committed SEC-001..003 chain ends at ea5d3fcb0e0c7d278273fc7da1a096115e39e9d1, with an intentionally uncommitted SEC-004 candidate. Preserve both exactly.
+
+Original incident remains RED: ForeActionModel ACT-003 PASS marker, JVM PID 18828 did not exit by the unchanged 55-second deadline, runner PID 8932 outer exit 1, forced process-tree termination, natural JVM exit UNKNOWN. Do not reinterpret assertions PASS as gate GREEN.
+
+### Diagnostic scope
+
+1. Before any execution, verify local HEAD, tracked patch and all untracked candidate sources against the saved SEC-004-resume inventory. Preserve original logs, inventory, and candidate files. Unexpected changes or remote advances -> STOP. No reset, stash, checkout over candidate, source edits, commits or production push. Put diagnostic-only scripts/evidence in a new target/sec-004-diag directory.
+2. Review the exact ForeActionModel probe and new shown SDI path, including Stage close, Platform.exit, form resource release, executor ownership and pending cleanup. Identify how the PASS marker relates to actual shutdown; do not infer a cause from source alone.
+3. Perform independent desktop preflight. Reproduce the exact failing mode ONCE with the same candidate bytes, dependencies, test assertions, runtime flags and 55-second runner ceiling. Instrument externally only: monitor actual child PID and PASS marker, capture process and thread evidence while child is still alive. Prefer matching JDK 25 jcmd <childPID> Thread.print -l after PASS if process remains alive, and a second snapshot before the existing deadline if feasible. Bound diagnostic attach duration so it cannot extend or block the original runner timeout/cleanup. Capture jcmd exit, stdout/stderr, timestamps and target identity. If attach fails, report that; no repeated unbounded attach or forced debugger. Do not delay/alter the probe to manufacture a hang. Preserve signed/hex natural JVM exit when available; otherwise record timeout and forced termination separately. Record any evidence that diagnostics may have perturbed behavior.
+4. Identify live non-daemon Java threads and their stacks (including DestroyJavaVM/JavaFX shutdown, executor workers and cleanup tasks as applicable), actual owner/creation site, and whether the process is waiting for shutdown or still executing application work. Distinguish confirmed facts from hypotheses. A thread name alone is not sufficient attribution. Inspect relevant code to establish the lifecycle chain. If the single reproduction exits normally, report NOT REPRODUCED; no retry-to-green and no automatic continuation. If additional comparison runs or instrumentation are needed, propose a bounded next step, do not execute without decision.
+5. Report a specific causal explanation with evidence if possible, otherwise UNKNOWN and the smallest useful next experiment. Recommend the narrow fix and regression coverage, distinguishing test-harness cleanup from production lifecycle defects. Do not implement it in this diagnostic task. No System.exit, daemonization to mask leaks, timeout increase, relaxed assertions or waiver. Preserve all existing pending gates.
+
+### Exit contract
+
+Append Reply SEC-004-DIAG with exact baseline/local candidate identity and hash verification, source findings, preflight, child/runner PID, timestamps, native exit (or UNKNOWN), outer exit, timeout, markers, dump paths and relevant stack excerpts, diagnosis and proposed next action. Verify mailbox publication. STOP after this single diagnostic experiment or earlier blocker; no SEC-004 continuation, SEC-005 or ACT-022 onward until separately authorized. Original RED remains historical evidence. Diagnostic ceiling 45 min (not an estimate). No changes outside mailbox reply and local target diagnostics. Architect remains read-only while agent executes.
+
