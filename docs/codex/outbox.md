@@ -6667,3 +6667,15 @@ Independent rerun from D:\Java\Projects\fore25 on the production commit with JDK
 **BLOCKED before the exact-SHA regression gate by an untracked out-of-scope source file.** Production remains 85ae30de47d383e542d5ba68eb5d8adb903f5711. Local ACT-023A commit 93b34f54a2851541677e7c724c3194dadaa1e0b3 is preserved, with no push. The only production delta in that commit routes the existing keyboard MARK handler to DSFXAdapter.invokeMarkCurrentRow, alongside existing toolbar and Ctrl-click entrypoints. It retains the existing MARK gate, phases, event consumption and virtual operation. Initial shown ActionMapMarkView assertions passed after offline compile (runner 15084 outer 0, no timeout; that focused wrapper did not independently record child exit). The final commit also includes unsupported and non-table checks pending regression.
 
 Independent full-group desktop preflight passed on pulse 1 (native/outer 0/0). The suite then rejected the worktree before launching any full regression JVM because src/main/java/ru/inversion/ForePropertyProbe.java appeared untracked. The task excluded ForeProperty. The file was left untouched and unstaged. Full gate, final scoped ABI check and ACT-023A publication remain pending. ACT-023B and ACT-023G were not started. Evidence is under target/act-023a-validation, including initial focused streams, full preflight, candidate SHA and stop-status.txt. STOP under the agreed unknown dirty state rule.
+
+
+## Reply ACT-023A
+
+Production SHA 93b34f54a2851541677e7c724c3194dadaa1e0b3.
+
+**IMPLEMENTED / GREEN.** Exact preserved candidate 93b34f54a2851541677e7c724c3194dadaa1e0b3. The existing Scene Insert/Space and per-table Enter/Space handlers reach the same DSFXAdapter current-row MARK action as toolbar and Ctrl-click. Existing phase, key matching, consumption, isEnableMark and virtual revertMarkCurrentRow are preserved. No native FILTER shortcut was added. The focused shown view checks keyboard-first lazy creation, single Space toggle, disabled and unsupported behavior, shared operation identity, and closed/non-table cases. Separate table editing and adapter lifecycle modes retain their prior assertions.
+
+Fresh focus preflight and exact full suite 80/80 passed with actual native/outer 0/0, all markers and no timeouts. JInvKeyboardManager public/protected ABI is unchanged. Offline compilation was completed for the same production change before the research-file stop, and javap verified the exact new delegate in the class used by this gate. Diff and parser checks passed. Original stopped evidence remains in target/act-023a-validation. Fresh evidence is in target/act-023a-resume/full/matrix.csv and its raw streams.
+
+Independent rerun from D:\Java\Projects\fore25 with JDK 25 and Maven offline after focus preflight:
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File src/test/probes/Test-LegacyGuiSmoke.ps1 -ActionMapMarkView -SettingsFile "D:\Java\.m2\settings.xml"
