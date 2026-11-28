@@ -6692,3 +6692,30 @@ Global F8 is a legacy Scene FILTER action. Its table branch resolves the adapter
 Old JInvTreeTable F8 rebuilds a root through AdapterTreeItem.refreshTree, including filter clearing. JInvTreeTableEx's presentation REFRESH queries TSFXAdapter, a different operation and view. No tree migration, keyboard priority change, new permission mapping, or query/UI behavior change. F7 and Shift+F8 remain as before.
 
 Source evidence: target/act-023b-validation/entrypoints.txt and the inspected JInvKeyboardManager, JInvTable, JInvFilterToolBar, ViewFilterGroupController, FilterListController, AdapterTreeItem and TSFXAdapter call paths. With no code candidate, no new REFRESH-specific runtime fixture or DB behavior claim was made. Continue ACT-023G under the approved final gate.
+
+
+## Reply ACT-023G
+
+Production SHA 93b34f54a2851541677e7c724c3194dadaa1e0b3.
+
+**FINAL GREEN / STOP.** Exact clean production 93b34f54a2851541677e7c724c3194dadaa1e0b3. Verified Phase III chain from accepted ACT-020 25ca2aa2fd3d5ebb679fdbf37da1c77f3863f9ec: ACT-021 2cabd443; SEC-001 9aeb20e, SEC-002 2db0a47, SEC-003 ea5d3fc, SEC-004 ddd99fa atomically published; SEC-005 validation only; ACT-022 85ae30d; ACT-023A 93b34f5; ACT-023B NO_CHANGE. ACT-023G introduces no production delta.
+
+Fresh final full regression 80/80, JVM and runner exits 0/0, native 0x00000000, all markers and no timeouts. Desktop preflight passed before full and frozen groups. Original keys, key-edges, meta and bridge frozen consumers passed without recompilation, with matching historical fixture/reference hashes and isolated loader identities. The existing precompiled external WAIT fixture also passed. Offline Maven compile and classpath resolution, PowerShell parsing, final diff and per-class javap public/protected descriptor checks passed. Historical RED records are preserved, including the unrelated SEC-004 standalone pre-correction shutdown timeouts and the CTRL-006 native incident whose original cause remains unknown.
+
+Production SDI activates native dispatch after resolving local grants. Form and adapter grants, explicit predicate restriction, legacy phase ordering and close invalidation are covered in the shown form and existing contextual tests. Current-row MARK now shares the adapter operation across legacy keyboard, toolbar and Ctrl-click, retaining existing mark gate and event handling. REFRESH remains on the existing form virtual hook, toolbar local actions and independent tree paths because equivalence was not established. Corporate Oracle/PG execution and physical round trips were not measured. MDI compatibility was left untouched and MDI was outside the target. No legacy security N+1 elimination claim.
+
+Bounded memory comparison against ACT-021 2cabd443 on the same JDK 25, JavaFX 25 and heap settings: shallow ForeAction 72 -> 88 bytes, raw native Button/MenuItem 680/80 bytes unchanged, legacy Action/Button/MenuItem 104/688/88 unchanged. Median FX-thread allocated bytes per unrestricted action creation 672 -> 696. Current protected action creation 720 bytes, current protected MenuItem create-plus-detach approximately 2,660 bytes (different operation, no legacy equivalence claimed). Seven measured batches of 2,000 operations after warm-up for each allocation case. Four fresh measurement JVMs and the measurement runner exited 0. Allocation includes transient objects and is not a retained-heap measurement. No retained-heap conclusion.
+
+Raw evidence: target/act-023g-validation/full/matrix.csv and streams, compile.stdout, per-class ABI files, chain.txt, preflight, frozen logs, external.csv, and measure.csv with raw measurement streams. Isolated results are under target/act-016-fixture (act023g).
+
+Independent Windows rerun from D:\Java\Projects\fore25, origin/migration/java25-correctness, at the exact SHA above, with JDK 25 and offline Maven on PATH and a focused desktop:
+
+    git rev-parse HEAD
+    $env:JAVA_HOME = 'C:\Program Files\Java\jdk-25'
+    $env:MAVEN_ARGS = '-o'
+    foreach ($mode in 'ForeActionModel','ForeActionInvocation','ActionSecurityAdmission','ActionWaitOwnership','ActionMapCore','ActionMapController','ActionMapAdapters','ActionKeyContext','ActionMapMarkView','ActionKeyUnified') {
+        powershell.exe -NoProfile -ExecutionPolicy Bypass -File src/test/probes/Test-LegacyGuiSmoke.ps1 "-$mode" -SettingsFile "D:\Java\.m2\settings.xml"
+        if ($LASTEXITCODE -ne 0) { throw "$mode failed with exit $LASTEXITCODE" }
+    }
+
+STOP after final gate. No further scope activated.
