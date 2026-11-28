@@ -1,6 +1,9 @@
 package ru.inversion.fore.form.action;
 
 import javafx.event.ActionEvent;
+import javafx.application.Platform;
+import javafx.beans.property.ReadOnlyObjectProperty;
+import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.scene.input.KeyCombination;
 import javafx.scene.input.KeyEvent;
 import org.controlsfx.control.action.Action;
@@ -27,6 +30,7 @@ public final class ForeAction extends Action {
     private Grant grant;
     private Object registries;
     private SecurityStrategyEnum securityStrategy = SecurityStrategyEnum.DISABLE;
+    private ReadOnlyObjectWrapper<SecurityStrategyEnum> presentation;
     private IconSpec icon;
     private List<KeyCombination> alternatives = List.of();
 
@@ -66,6 +70,7 @@ public final class ForeAction extends Action {
 
     public void setSecurityStrategy(SecurityStrategyEnum strategy) {
         securityStrategy = Objects.requireNonNull(strategy, "strategy");
+        publishPermission();
     }
 
     public Integer getGrantId() {
@@ -76,11 +81,39 @@ public final class ForeAction extends Action {
     public void setGrantId(Integer id) {
         if (!Objects.equals(getGrantId(), id)) {
             grant = id == null ? null : new Grant(id, Permission.UNKNOWN);
+            publishPermission();
         }
     }
 
     public Permission permission() {
         return grant == null ? Permission.UNRESTRICTED : grant.permission;
+    }
+
+    ReadOnlyObjectProperty<SecurityStrategyEnum> securityPresentation() {
+        if (presentation == null) {
+            presentation = new ReadOnlyObjectWrapper<>(presentationEffect());
+        }
+        return presentation.getReadOnlyProperty();
+    }
+
+    private SecurityStrategyEnum presentationEffect() {
+        return switch (permission()) {
+            case ALLOWED, UNRESTRICTED -> null;
+            case UNKNOWN, DENIED -> securityStrategy;
+        };
+    }
+
+    void publishPermission() {
+        if (presentation != null) {
+            presentation.set(presentationEffect());
+        }
+    }
+
+    void registrationChanged() {
+        if (invalidatePermission() != null && presentation != null) {
+            // A property listener must not reenter the registry during its mutation.
+            Platform.runLater(this::publishPermission);
+        }
     }
 
     record Grant(Integer id, Permission permission) {}
@@ -112,7 +145,7 @@ public final class ForeAction extends Action {
         } else if (!sharedRegistries().add(map)) {
             return;
         }
-        invalidatePermission();
+        registrationChanged();
     }
 
     void unregister(ActionMap map) {
@@ -125,7 +158,7 @@ public final class ForeAction extends Action {
         } else {
             return;
         }
-        invalidatePermission();
+        registrationChanged();
     }
 
     boolean registeredWithin(Set<ActionMap> maps) {

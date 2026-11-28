@@ -89,6 +89,15 @@ public class BaseApp extends Application {
 
     /** TaskContext служебный. Для нужд фреймворка */
     private volatile TaskContext commonTaskContext;
+    private ru.inversion.fore.form.action.ActionSecurityManager actionSecurityManager;
+
+    /** Called on the FX thread once a form has protected grants to resolve. */
+    public ru.inversion.fore.form.action.ActionSecurityManager getActionSecurityManager() {
+        if (actionSecurityManager == null) {
+            actionSecurityManager = new ru.inversion.fore.form.action.ActionSecurityManager();
+        }
+        return actionSecurityManager;
+    }
 
     /** */
     protected ViewContext primaryViewContext;// = new ViewContext( null, null);

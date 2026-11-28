@@ -668,8 +668,9 @@ public class Controls {
         }
     }
 
-    private static void helperGetListNodeInternal( List<Node> nodeList, Node n, Predicate<Node> predicat ) {
-        if ( n == null ) {
+    private static void helperGetListNodeInternal( List<Node> nodeList, Node n, Predicate<Node> predicat,
+                                                   Predicate<Node> withinScope ) {
+        if ( n == null || !withinScope.test(n) ) {
             return;
         }
         if ( predicat.test( n ) ) {
@@ -678,23 +679,23 @@ public class Controls {
         if ( n instanceof SplitPane ) {
             SplitPane pane = (SplitPane) n;
             for (Node item : pane.getItems()) {
-                helperGetListNodeInternal( nodeList, item, predicat );
+                helperGetListNodeInternal( nodeList, item, predicat, withinScope );
             }
         } else if ( n instanceof TabPane ) {
             ( (TabPane) n ).getTabs().forEach( ( Tab t ) -> {
-                helperGetListNodeInternal( nodeList, t.getContent(), predicat );
+                helperGetListNodeInternal( nodeList, t.getContent(), predicat, withinScope );
             } );
         } else if ( n instanceof ScrollPane ) {
-            helperGetListNodeInternal( nodeList, ( (ScrollPane) n ).getContent(), predicat );
+            helperGetListNodeInternal( nodeList, ( (ScrollPane) n ).getContent(), predicat, withinScope );
         } else if ( n instanceof TitledPane ) {
-            helperGetListNodeInternal( nodeList, ( (TitledPane) n ).getContent(), predicat );
+            helperGetListNodeInternal( nodeList, ( (TitledPane) n ).getContent(), predicat, withinScope );
         } else if ( n instanceof Parent && !( n instanceof JInvCalendar ) &&
                 !( n instanceof Spinner ) &&
                 !( n instanceof JInvXMLViewer ) &&
                 !( n instanceof JInvTable ) &&
                 !( n instanceof JInvTextField ) ) {
             for (Node child : ((Parent) n).getChildrenUnmodifiable()) {
-                helperGetListNodeInternal( nodeList, child, predicat );
+                helperGetListNodeInternal( nodeList, child, predicat, withinScope );
             }
         }
     }
@@ -729,10 +730,15 @@ public class Controls {
      Метод поиска компонентов в компоненте родителе (например в Pane).
      */
     public static List<Node> getNodeList( Parent parent, Predicate<Node> predicat ) {
+        return getNodeList(parent, predicat, node -> true);
+    }
+
+    /** Excludes entire subtrees outside the supplied traversal scope. */
+    public static List<Node> getNodeList(Parent parent, Predicate<Node> predicat, Predicate<Node> withinScope) {
         List<Node> controlList = new ArrayList<>();
         helperGetListNodeInternal( controlList, parent, predicat == null ? c -> {
             return true;
-        } : predicat );
+        } : predicat, withinScope );
         return controlList;
     }
 

@@ -1,11 +1,16 @@
 import java.util.ArrayList;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import javafx.application.Platform;
 import javafx.event.ActionEvent;
 import javafx.scene.Scene;
+import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.DialogPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
+import javafx.stage.Window;
 import org.controlsfx.control.action.ActionUtils;
 import ru.inversion.fore.form.action.ForeActions;
 
@@ -76,11 +81,45 @@ public final class ForeActionInvocationSmoke {
         }
     }
 
+    private static void localError() throws Exception {
+        var result = new CompletableFuture<Void>();
+        Platform.runLater(() -> {
+            try {
+                var action = ForeActions.custom("protected", event -> result.completeExceptionally(
+                        new AssertionError("unauthorized handler executed")));
+                action.setGrantId(9123);
+                action.setSecurityStrategy(ru.inversion.fx.app.sec.SecurityStrategyEnum.ERROR_ON_ACTION);
+                action.setDisabled(true);
+                action.handle(null);
+                action.setDisabled(false);
+                action.handle(null);
+                Platform.runLater(() -> {
+                    try {
+                        var dialogs = Window.getWindows().stream()
+                                .filter(window -> window.getScene().getRoot() instanceof DialogPane)
+                                .toList();
+                        check(dialogs.size() == 1, "one local error for one functionally enabled attempt");
+                        var dialog = (DialogPane) dialogs.getFirst().getScene().getRoot();
+                        check(dialog.getHeaderText().contains("9123"), "localized grant message");
+                        ((Button) dialog.lookupButton(ButtonType.OK)).fire();
+                        result.complete(null);
+                    } catch (Throwable failure) {
+                        result.completeExceptionally(failure);
+                    }
+                });
+            } catch (Throwable failure) {
+                result.completeExceptionally(failure);
+            }
+        });
+        result.get(15, TimeUnit.SECONDS);
+    }
+
     public static void main(String[] args) throws Exception {
         var task = new FutureTask<Void>(() -> { run(); return null; });
         Platform.startup(() -> { Platform.setImplicitExit(false); Platform.runLater(task); });
         try {
             task.get(35, TimeUnit.SECONDS);
+            localError();
             System.out.println("ACT-004 PASS");
         } finally {
             Platform.exit();

@@ -28,9 +28,7 @@ public final class ActionMap {
         }
         if (this.parent != parent) {
             this.parent = parent;
-            if (local != null) {
-                local.values().forEach(ForeAction::invalidatePermission);
-            }
+            invalidateLocalPermissions();
         }
     }
 
@@ -137,6 +135,16 @@ public final class ActionMap {
     void forEachLocal(BiConsumer<? super Comparable<?>, ? super ForeAction> action) {
         if (local != null) {
             local.forEach(action);
+        }
+    }
+
+    public boolean hasLocalProtectedActions() {
+        return local != null && local.values().stream().anyMatch(action -> action.getGrantId() != null);
+    }
+
+    public void invalidateLocalPermissions() {
+        if (local != null) {
+            local.values().forEach(ForeAction::registrationChanged);
         }
     }
 

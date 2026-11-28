@@ -19,6 +19,7 @@ public final class AdapterActionScope {
         }
     };
     private boolean retired;
+    private AbstractBaseController<?> owner;
 
     public AdapterActionScope(Node view, Object adapter) {
         this.view = view;
@@ -45,16 +46,20 @@ public final class AdapterActionScope {
         if (retired) {
             return;
         }
-        AbstractBaseController<?> owner = view.getScene() == null ? null : Controls.getControllerFromControl(view);
-        ActionMap parent = owner == null ? null : createParent ? owner.getActionMap() : owner.peekActionMap();
+        AbstractBaseController<?> current = view.getScene() == null ? null : Controls.getControllerFromControl(view);
+        ActionMap parent = current == null ? null : createParent ? current.getActionMap() : current.peekActionMap();
         if (actions.getParent() != parent) {
             actions.setParent(parent);
+        } else if (owner != current) {
+            actions.invalidateLocalPermissions();
         }
+        owner = current;
     }
 
     public void retire() {
         if (!retired) {
             retired = true;
+            owner = null;
             actions.retire();
             view.getProperties().removeListener(attachment);
             view.sceneProperty().removeListener(placement);

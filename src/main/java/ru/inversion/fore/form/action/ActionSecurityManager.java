@@ -40,30 +40,32 @@ public final class ActionSecurityManager {
         }
         actions.replaceAll((action, previous) -> action.invalidatePermission());
         if (resolving) {
+            actions.keySet().forEach(ForeAction::publishPermission);
             throw new IllegalStateException("Reentrant action permission resolution");
         }
-        var grants = new LinkedHashMap<Integer, Boolean>();
-        actions.forEach((action, grant) -> {
-            if (!action.registeredWithin(maps)) {
-                throw new IllegalStateException("Protected action is registered outside the supplied form scope");
-            }
-            grants.put(grant.id(), null);
-        });
-        var response = new LinkedHashMap<>(grants);
         resolving = true;
         try {
+            var grants = new LinkedHashMap<Integer, Boolean>();
+            actions.forEach((action, grant) -> {
+                if (!action.registeredWithin(maps)) {
+                    throw new IllegalStateException("Protected action is registered outside the supplied form scope");
+                }
+                grants.put(grant.id(), null);
+            });
+            var response = new LinkedHashMap<>(grants);
             provider.accept(response);
+            if (!response.keySet().equals(grants.keySet())) {
+                throw new IllegalStateException("Unexpected action grant response keys");
+            }
+            for (Object decision : response.values()) {
+                if (!(decision instanceof Boolean)) {
+                    throw new IllegalStateException("Missing or invalid action grant decision");
+                }
+            }
+            actions.forEach((action, grant) -> action.resolvePermission(grant, response.get(grant.id())));
         } finally {
             resolving = false;
+            actions.keySet().forEach(ForeAction::publishPermission);
         }
-        if (!response.keySet().equals(grants.keySet())) {
-            throw new IllegalStateException("Unexpected action grant response keys");
-        }
-        for (Object decision : response.values()) {
-            if (!(decision instanceof Boolean)) {
-                throw new IllegalStateException("Missing or invalid action grant decision");
-            }
-        }
-        actions.forEach((action, grant) -> action.resolvePermission(grant, response.get(grant.id())));
     }
 }

@@ -711,6 +711,9 @@ public class AbstractBaseController<T> implements Initializable, IFormStateListe
      * @param overrideExistingName перезаписывать ли имя контроллера, если оно уже есть
      */
     public void setViewContext(ViewContext viewContext, boolean overrideExistingName) {
+        if (this.viewContext != null && this.viewContext != viewContext) {
+            localActionScopes().forEach(ActionMap::invalidateLocalPermissions);
+        }
         this.viewContext = viewContext;
 
         if (viewContext != null)
@@ -1730,6 +1733,7 @@ public class AbstractBaseController<T> implements Initializable, IFormStateListe
             onAfterInitRunnables = null; //gc
         }
 
+        resolveActionPermissions();
         initTitle();
 
         initTextCaretKeeper();
@@ -1737,6 +1741,50 @@ public class AbstractBaseController<T> implements Initializable, IFormStateListe
         timeCheck.fixTime("INTERNAL_AFTER_INIT_2");
 
         timeCheck.printTime();
+    }
+
+    /** Resolves the current local native action grants, including deliberate late registrations. */
+    public final void refreshActionPermissions() {
+        if (!Platform.isFxApplicationThread()) {
+            throw new IllegalStateException("Action permission refresh requires the FX thread");
+        }
+        if (getLifeCycleState() != LifeCycleStateEnum.RUNTIME) {
+            throw new IllegalStateException("Action permission refresh requires a running form");
+        }
+        resolveActionPermissions();
+    }
+
+    private void resolveActionPermissions() {
+        var scopes = localActionScopes();
+        if (scopes.stream().anyMatch(ActionMap::hasLocalProtectedActions)) {
+            BaseApp.APP().getActionSecurityManager().resolve(scopes);
+        }
+    }
+
+    private List<ActionMap> localActionScopes() {
+        var scopes = new ArrayList<ActionMap>();
+        if (actionMap != null) {
+            scopes.add(actionMap);
+        }
+        Parent content = viewContext == null ? null : viewContext.getContentPane();
+        if (content == null) {
+            return scopes;
+        }
+        var controls = Controls.getNodeList(content,
+                node -> node.hasProperties() && node.getProperties().containsKey(DSFXAdapter.PROPERTY_DATA_SET_ADAPTER),
+                node -> !node.hasProperties() || !node.getProperties().containsKey(PROPERTY_CONTROLLER)
+                        || Controls.getControllerFromControl(node) == this);
+        for (Node node : controls) {
+            ActionMap scope = switch (node.getProperties().get(DSFXAdapter.PROPERTY_DATA_SET_ADAPTER)) {
+                case DSFXAdapter<?> table -> table.peekActionMap();
+                case ru.inversion.fx.form.controls.treetableex.TSFXAdapter<?> tree -> tree.peekActionMap();
+                case null, default -> null;
+            };
+            if (scope != null) {
+                scopes.add(scope);
+            }
+        }
+        return scopes;
     }
 
     /**
@@ -1944,6 +1992,7 @@ public class AbstractBaseController<T> implements Initializable, IFormStateListe
         try {
             logger.trace("internalActionsOnClose");
 
+            localActionScopes().forEach(ActionMap::invalidateLocalPermissions);
             if (formWait != null) {
                 formWait.retire();
             }
