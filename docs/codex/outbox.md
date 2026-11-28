@@ -6638,3 +6638,14 @@ The standalone harness waits off the FX thread for all three real form resource-
 Independent rerun from D:\Java\Projects\fore25 with a focused desktop, JDK 25 and offline Maven on PATH:
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File src/test/probes/Test-LegacyGuiSmoke.ps1 -ForeActionModel -SettingsFile "D:\Java\.m2\settings.xml"
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File src/test/probes/Test-LegacyGuiSmoke.ps1 -ForeActionInvocation -SettingsFile "D:\Java\.m2\settings.xml"
+
+
+## Reply SEC-005
+
+Production SHA ddd99fa29ebf1b4683c8c7b9c87747a6e9b83824.
+
+**GREEN / LEGACY INVENTORY COMPLETE.** Security commits, published as one fast-forward behind the joint gate: 9aeb20e0e06eef814ccf1db41edf717272a19f1d (SEC-001), 2db0a47b1133fefdb2b79ea28f22c7850602cea0 (SEC-002), ea5d3fcb0e0c7d278273fc7da1a096115e39e9d1 (SEC-003), ddd99fa29ebf1b4683c8c7b9c87747a6e9b83824 (SEC-004). SEC-005 is a validation/inventory checkpoint with no additional production source delta.
+
+Exact full suite 80/80 native/outer 0/0, original four isolated binary modes plus original external WAIT fixture green. Scoped javap descriptors retained, offline compile, parser and diff checks passed. Matrix, frozen identity evidence, native exits and timestamps are under target/sec-005-validation and target/act-016-fixture (sec005 rows). Evidence for 100 distinct grants in one logical fake provider call, zero for empty forms, deduplication, per-form resolution, failed refresh, close/reopen and invocation/presentation cases is in ForeActionModel and ForeActionInvocation. Oracle/PG execution and physical network round trips remain UNKNOWN. Storage includes references for grants, registry identity and strategy, lazy presentation observable state and bindings only on Fore-configured views. No retained-heap or performance claim.
+
+Legacy JInvAction.setId and the existing ERROR_ON_ACTION admission behavior retain individual checks. ActionBuilder builds into those contracts and ActionFactory legacy callers inherit them. JInvButton/JInvMenuItem/JInvCheckMenuItem retain presentation through IAction. Table/tree context filter wrappers still use wrapSecAction and their existing contexts. Export controllers keep their existing batches. Help, settings and explicit filters retain their independent application checks. Future migration can first identify equivalent form-owned operations and audited grants, then migrate their views as an explicit slice. There is no claim that native batching eliminated legacy N+1 calls. Call-site inventory is in target/sec-005-validation/legacy-security-inventory.txt.
