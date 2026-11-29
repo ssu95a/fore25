@@ -5649,3 +5649,17 @@ Do not stop after acknowledging or summarizing this message.
 No additional user confirmation is required within the approved scope.
 Continue until completion or an explicit STOP condition.
 Publish actual execution results to outbox.
+
+
+## Decision BND-004A continuation (review of edb11093)
+
+APPROVED by user. Production baseline is published 48d4f0e5d46137e0959e6484c901c33e4c2e9b0b. Resume BND-004A characterization under 4712e549, research only, no production edits. Preserve original RED and evidence hashes. The failed JInvListView assertion was a fixture assumption, not a production defect: it implements ICustomValueControl. Inspect its actual getCustomValue/setCustomValue contract and characterize that route with the correct expected value, including mapped selection/key semantics where applicable. Do not just delete or weaken the assertion. Use independent fixtures for separate scenarios. Finish remaining authorized value, traversal, metadata, readOnly/editable/disable and Tooltip scope characterization; do not repeat broad BND-003 audit. Existing four supported assertions may be reused as evidence.
+
+Prioritize the smallest compatibility-preserving private logical-child traversal consolidation, with exact baseline/candidate visitation, ordering, scope and predicate gates. Propose concrete method-level changes and explicit residual risks; do not implement production yet. Keep stock metadata optimization, disable restoration/foreign bindings, and Tooltip per-instance versus old shared behavior as separate decisions. Maintain prior runtime/ABI/memory constraints and STOP discipline, new external evidence directory, exact clean local/live baseline, raw streams, child/runner exits, markers and bounds. No Robot. Expected characterization counterexamples are not failures, unexpected fixture/runtime failures remain STOP. Publish Reply BND-004A continuation with results and recommended first production slice. STOP for review; no BND-005 or FP-014.
+
+EXECUTE NOW.
+Start executing the approved task immediately.
+Do not stop after acknowledging or summarizing this message.
+No additional user confirmation is required within the approved scope.
+Continue until completion or an explicit STOP condition.
+Publish actual execution results to outbox.
