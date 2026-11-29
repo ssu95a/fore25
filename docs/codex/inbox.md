@@ -5624,3 +5624,28 @@ Do not stop after acknowledging or summarizing this message.
 No additional user confirmation is required within the approved scope.
 Continue until completion or an explicit STOP condition.
 Publish actual execution results to outbox.
+
+
+## Decision BND-004 publication / BND-004A Controls facade characterization (review of c5039859)
+
+APPROVED by user. Architect reviewed the complete parent..candidate patch, endpoint overrides and focused probe, and matching historical TextAreaSkin diagnostics. BND-004 code review PASS for exact candidate 48d4f0e5d46137e0959e6484c901c33e4c2e9b0b, sole parent 93b34f54a2851541677e7c724c3194dadaa1e0b3. External consumers outside tested scope remain UNKNOWN.
+
+1. Verify clean local migration/java25-correctness at exact candidate and live origin at exact parent; verify reviewed patch hash and diff --check. Push only exact candidate to origin migration/java25-correctness, ordinary fast-forward, no force, amend, rebase or extra commits. No regression rerun required for unchanged exact candidate. Verify live remote HEAD equals candidate and publish separate Reply BND-004 publication with exact SHA and clean local status. STOP on mismatch, unexpected dirty tree or push failure. Do not touch main or other repositories.
+
+2. After verified publication, start BND-004A using candidate as new baseline. User approved Controls.java refactor direction; first characterize existing facade and propose precise bounded production slices, not a blanket rewrite. Research/source review and external focused probes only in this assignment; no further production changes without separate approval. Preserve public/protected API/ABI, constants/keys, FXML, old external contracts and per-control memory budget. Keep Controls as facade, do not mechanically split into many helpers. Use BND-003 inventory and architect findings; do not repeat broad audit.
+
+Priorities:
+- Value semantics: compare Controls.getValue/setValue/getStringValueFromEditor, actual bindingProperty identity and legacy Binder route. Direct text/typed/checkbox/calendar endpoints vs mapped display-object/model-key routes, custom value override priority, table adapter return, ListView support gap, ChoiceBox null behavior, empty/null normalization, conversion and specialized setters. Do not replace get/set wholesale by property access or invoke business acceptance on technical writes. Propose exact safe delegation candidates and separately flag behavior changes requiring approval.
+- Traversal and metadata: compare getControlList/getNodeList scope, ordering, predicate and subtree semantics, hidden tabs/logical content, nested controllers, internal editor/skin boundaries and non-Node components. Identify a minimal shared traversal implementation only if compatibility can be preserved. Preserve fieldName resolution including legacy prompt-name rejection and duplicate-name semantics unless explicitly changed. No new registry.
+- ReadOnly/editable/disable: characterize current visibility, managed, editable, focusTraversable, mouseTransparent, CSS and event filters, repeated calls, initial disabled/read-only values and foreign bindings. Do not treat readOnly and disabled as equivalent. Identify correctness risks and propose ownership/restoration contract separately; do not redesign in this slice.
+- Memory: inspect existing metadata map materialization on reads, ReadOnly property and changed/validated flags; propose safe non-materializing reads where semantics and overrides permit. No extra instance fields/listeners/wrappers by default.
+- Tooltip private reflection: verify JavaFX 25 public Tooltip.setShowDelay and old method behavior (including scope, exception signature and call sites). Propose narrow replacement keeping descriptor/checked exceptions; distinguish per-tooltip public semantics from former shared behavior. Do not claim exact equivalence without evidence.
+
+Use actual source and existing offline fixture infrastructure, external directory D:/Java/Projects/fore-research/codex-bnd004a. Headless or direct/synthetic GUI only if needed; no Robot/physical input. Fresh independent focus-capable desktop preflight before shown focus groups; bounded runs with raw streams, child/runner exits, markers, exact artifact hashes, preserve historical RED evidence and STOP on unexpected execution failure. Expected counterexamples are characterization, not a failed assertion to fix. Keep external consumer UNKNOWN explicit. Deliver concise Reply BND-004A with prioritized concrete deltas, exact methods/files, runtime vs source evidence, compatibility risks, recommended first production slice and gates. STOP for review; no BND-005/006 or FP-014 work yet.
+
+EXECUTE NOW.
+Start executing the approved task immediately.
+Do not stop after acknowledging or summarizing this message.
+No additional user confirmation is required within the approved scope.
+Continue until completion or an explicit STOP condition.
+Publish actual execution results to outbox.
