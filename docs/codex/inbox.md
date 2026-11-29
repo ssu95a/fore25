@@ -5790,3 +5790,31 @@ Do not stop after acknowledging or summarizing this message.
 No additional user confirmation is required for successful intermediate stages within the approved scope.
 Continue until completion of the extended package or an explicit STOP condition.
 Publish actual execution results to outbox.
+
+
+## Decision BND-005 resume — research autonomy and extended Binder package (review of 66cfbd1f)
+
+APPROVED by user. Resume BND-005 immediately, then the extended BND-006A/B/C package under c0599e3f. Exact published baseline f7bfda64e79589311f3b6e81f48d730858510d2c, migration/java25-correctness. BND-004A.1 publication accepted. No Binder production changes yet. This decision supersedes earlier STOP rules ONLY for research fixture defects and expected/observed characterization counterexamples, as specified below.
+
+### Research execution policy (effective for all remaining authorized research)
+- A research assertion that embodies a hypothesis is not a production acceptance gate. If observation contradicts it, retain the original RED, identify the assumption, capture actual state/values/events, revise the hypothesis or fixture with a documented rationale, and continue. Do not label a contradicted hypothesis PASS or erase its evidence.
+- You may autonomously correct a demonstrated research fixture bug (including setup contamination, incorrect expected values, missing instrumentation, compile/setup mistakes) and rerun the affected scenario. Record exact before/after source, logs, hashes and reason. No additional approval needed. Never weaken a correctness assertion simply to obtain green.
+- Use observation-first probes for uncertain JavaFX/library semantics. Isolate independent scenarios; a characterized unsupported route or unresolved local hypothesis does not block unrelated authorized experiments. Report actual UNKNOWNs and proceed with independent safe work. Avoid spending the whole package on one incidental question.
+- Bounded diagnosis of a research environment/harness issue is allowed, but unexplained native crashes, hangs/timeouts, unexpected listener/runtime exceptions or loss of evidence remain STOP for the affected execution gate. Do not retry-to-green. Do not carry an unproven assumption into production.
+- Strict production regression/ABI/compatibility gates remain unchanged. STOP on unexpected production test failure, data integrity/ownership blocker, unauthorized behavior/API change, unsafe migration or a material architecture decision not covered by the user. If an affected route can safely remain unchanged, continue independent compatible slices and report the deferred route. No silently invented contracts or broad exception waivers.
+
+### Immediate BND-005 continuation
+Preserve original Ownership probe and failed evidence. Its duplicate-bind assertion lacked actual state output. Replace the hypothesis-driven sequence with instrumented characterization: initial values and bidirectional projection, bind once vs bind twice on identical pair, unbind once/twice, writes from both endpoints with values and callback counts after each operation, separate fresh pairs, same-pair foreign links vs different-pair links, unidirectional bound endpoint, reentrant writes and listener/conversion failures. Check public JavaFX API limits; implementation-specific evidence may explain behavior but must not become a dependency on private API. Continue other ownership and registration research even if a particular duplicate-pair hypothesis is disproved.
+
+Prefer an explicit exclusive Binder-managed attachment contract for links actually established by Binder; do not equate matching property identities with ownership of foreign bindings. Existing legacy routes and arbitrary external link semantics must remain compatible or be explicitly deferred. If direct-core integration is unsafe without a new public ownership contract, implement only independently safe, useful internal refactoring (not dead infrastructure), or report precise decision needed. Keep ValidMan registration ownership, rollback scope, ordinary JavaFX binding, minimal memory and existing APIs intact.
+
+### Continuation and publication
+Complete BND-005 and then BND-006A/B/C as authorized in c0599e3f. Continue through ordinary successful intermediate checkpoints without waiting for another user message. Keep separate local commits and evidence per compatible slice; full regression and frozen gates as previously specified. CTRL-201 and FP-014 remain research/design only. No BND-005 or later production push until final review. Preserve no-Robot policy and read-only main/other repositories. Publish concise incremental Replies, including any fixture correction and counterexample characterization, and final package report. STOP only at final package completion or genuine blocker under revised policy.
+
+EXECUTE NOW.
+Resume the approved assignment immediately.
+Do not stop after acknowledging or summarizing this decision.
+Correct demonstrated research fixture mistakes autonomously and continue independent authorized work.
+No additional user confirmation is required for ordinary research corrections or successful intermediate stages.
+Continue until package completion or a genuine STOP condition.
+Publish actual execution results to outbox.
