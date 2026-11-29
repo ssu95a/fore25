@@ -6812,3 +6812,24 @@ Headless execution ran 18:47:37.205 to 18:47:38.552 local time, child PID 11752 
 ## Reply FP-013 continuation (09f6c40)
 
 **BLOCKED.** Baseline 93b34f54a2851541677e7c724c3194dadaa1e0b3. The FP-011 supported gate stopped before this package. No calculator or cycle-safety run. FP-007 through FP-009 remain parked.
+
+
+## Reply FP-007 continuation (fd6f6cb)
+
+**PARTIAL.** Clean exact local and live origin baseline 93b34f54a2851541677e7c724c3194dadaa1e0b3 on migration/java25-correctness verified before and after. JDK 25.0.1 and JavaFX 25 Windows classpath. External evidence D:/Java/Projects/fore-research/codex-fp007-009/continuation-fd6f6cb. Run powershell.exe -NoProfile -ExecutionPolicy Bypass -File with Preflight.ps1 and then Legacy.ps1 there. Preflight child/runner PIDs 15824/18548 with exits 0/0 (native 0x00000000), no timeout. Actual-controls child/runner PIDs 10316/19440, exits 0/0 (native 0x00000000), no timeout; 16 assertions and marker, no unexpected listener exceptions. Stderr classpath/Caffeine warnings. Raw timestamps, streams, source/dependency hashes retained.
+
+Actual JInvNumberField, JInvTextField, Checkbox, Calendar, ComboBox and JInvButton in a shown Stage, existing OfflineApp seams, real ValidMan and legacy mouse filter. With requestFocus, ERROR preserved 7 and returned focus without rules; same-value repair allowed departure. Business rejection returned focus and recovery released it. Two String controls bound to one property invoked distinct validators, and clear passed null. CheckBox setSelected validated immediately. Calendar value assignment while focused logged zero validator calls before departure and one afterward. ComboBox inner editor parent traversal found the actual outer control. The bare inner editor returned null fieldName while the outer control returned its assigned fieldName. This checks metadata resolution, not actual Binder attachment. Separate binding/source inventory is needed for dynamic rebinding and claims about attached identity.
+
+Direct OK fire entered the fixture action handler but real ValidMan vetoed admission. Direct Cancel focus request bypassed ERROR focus return; synthetic ActionEvent reached the Cancel handler. These are a fixture real-manager gate and fixture actions; controller close workflow, native input, keyboard/mouse traversal, real LOV, and untested routes remain UNKNOWN. No Robot, and preserved prior logs/fixtures.
+
+## Reply FP-008 continuation (fd6f6cb)
+
+**PARTIAL / STOP.** Exact same baseline. **NOT EQUIVALENT for action admission from focus alone**, demonstrated on separated minimal fixtures. Overall legacy replacement remains UNKNOWN. Run strategies/Preflight.ps1 then strategies/Strategies.ps1 with the same shell options. Preflight child/runner PIDs 18636/6904, exits 0/0, native 0x00000000. Strategy child/runner PIDs 16480/9684, exits 1/1 (0x00000001), no timeout or marker. Raw evidence under strategies, 13 verified assertions before the failing hide assertion.
+
+Isolated direct requestFocus simulations compared local listener, immediate Scene listener and deferred Scene listener in separate Scenes. Local successful attempt and central successful attempt each accepted once. Reentrant local reject restored focus once with no Scene notification for that attempt. Immediate central reject observed transitions and restored focus, but direct Button.fire completed application work even after the return. Deferred strategy let the action complete and allowed a transient departure; generation and retirement checks discarded both stale callbacks. Independent Scene fixture state remained isolated. Successful legacy trace from FP-007 and simulated acceptance here are distinct evidence. Keep local conversion/ERROR/pre-action admission and replay; a passive Scene observer can track stable destinations where available. A central-only acceptance replacement is not supported by these results.
+
+Stage.hide immediately logged owner=a and field focused=true. The harness assertion assumed synchronous focus clearing and failed. A D3D rendering exception Illegal texture dimensions (-1x-1) also appears, and its cause remains unresolved. This blocks execution under STOP; no retry, no conclusion about later-turn hide/null events, native equivalence or nested production contexts. Prior observations before the failure are provisional fixture evidence.
+
+## Reply FP-009 continuation (fd6f6cb)
+
+**BLOCKED.** Same baseline. Sequential STOP at FP-008. Preliminary source evidence: Binder selects fieldName at registration before attaching property routes; actual route and field metadata alone are different. The compatibility matrix, dynamic binding/LOV boundary and vertical slice remain unverified. FP-011 through FP-013 remain parked.
