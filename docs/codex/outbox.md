@@ -6922,3 +6922,310 @@ Offline Maven test-compile and dependency classpath passed with maven-dependency
 Fresh desktop preflight passed. Full established legacy GUI gate 80/80, child/runner all 0/0, no timeouts, exact historical markers. The TextAreaContextMenuLifecycle stderr emitted two historical TextAreaSkin NPE diagnostics matching the baseline case and count. The raw output preserves these; no new diagnostic of the monitored kinds. Frozen group separately preflighted, keys/key-edges/meta/bridge pass with matching original isolated fixture hashes, no recompilation, child and runner 0/0. External frozen WAIT pass, child PID 11024, runner PID 6124, exits 0/0, no timeout. No Robot.
 
 Raw evidence in target/bnd-004-validation (Full.ps1, Frozen.ps1, matrix.csv, focused.csv, external.csv, per-run stdout/stderr, before/after ABI, dependency-artifacts.csv, artifacts.csv and candidate-sha.txt) and bnd004-* results in target/act-016-fixture with direct.csv. No BND-004A or later work activated.
+
+
+## Reply BND-004 review evidence
+
+Candidate 48d4f0e5d46137e0959e6484c901c33e4c2e9b0b, sole parent 93b34f54a2851541677e7c724c3194dadaa1e0b3. Local migration/java25-correctness clean; live production at parent. git diff --check parent candidate exited 0 with no diagnostics. Ten files, 190 insertions and five deletions. New IBindableControl.java and BindableControlSmoke.java. Implementations: JInvCalendar, JInvCalendarTime, JInvCheckBox, JInvCheckBoxString, JInvPasswordField, JInvTextArea, JInvTextField and JInvValueField.
+
+TextAreaContextMenuLifecycle row 10, raw baseline target/act-023g-validation/full/run-10.stderr and candidate target/bnd-004-validation/run-10.stderr. Each reports exactly two JavaFX Application Thread java.lang.NullPointerException records (lines 3 and 59), message Cannot invoke "javafx.scene.control.TextArea.isWrapText()" because "<local1>" is null. Top frames are TextAreaSkin$ContentView.layoutChildren(TextAreaSkin.java:1196), Parent.layout(Parent.java:1275), then Parent.layout(Parent.java:1282). Complete stack comparison matched except JInvTextArea.lambda$getEditDialogAction$0 line 582 in baseline to line 588 in candidate in both records, consistent with the six inserted lines. First two startup lines also differ in timestamp/module identity. All 80 rows had expected markers, exits 0/0 and no timeout. Across candidate stderr no other monitored diagnostics (Exception in thread, Illegal texture dimensions, HARNESS ASYNC FAILURE). Raw evidence preserved, no reruns.
+
+Complete git diff --no-ext-diff --binary --full-index parent candidate, SHA-256 5CFEE858BDC5DDE63F9D3A61579856665892B3ADE84C0C7AFDE4815B0D1E9793.
+
+```patch
+diff --git a/src/main/java/ru/inversion/fx/form/controls/IBindableControl.java b/src/main/java/ru/inversion/fx/form/controls/IBindableControl.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..8f1936c4ebf4f0219a272286abc8970cbf525385
+--- /dev/null
++++ b/src/main/java/ru/inversion/fx/form/controls/IBindableControl.java
+@@ -0,0 +1,14 @@
++package ru.inversion.fx.form.controls;
++
++import javafx.beans.property.Property;
++
++/**
++ * Exposes a control's existing direct binding endpoint without attaching it to a model.
++ */
++public interface IBindableControl {
++    /**
++     * Returns the same writable property on repeated calls. Its normal lazy
++     * initialization may occur. Specialized bindings may require a different route.
++     */
++    Property<?> bindingProperty();
++}
+diff --git a/src/main/java/ru/inversion/fx/form/controls/JInvCalendar.java b/src/main/java/ru/inversion/fx/form/controls/JInvCalendar.java
+index 3ad17966bc7beb716a79a8d26501056c0a1cc007..7666cbf8a4a8c730ad9ac7748755df27084e6760 100644
+--- a/src/main/java/ru/inversion/fx/form/controls/JInvCalendar.java
++++ b/src/main/java/ru/inversion/fx/form/controls/JInvCalendar.java
+@@ -36,7 +36,13 @@ import static ru.inversion.fx.form.controls.renderer.ContentTypeManager.MASK_DAT
+  *
+  * @author antonovdi
+  */
+-public class JInvCalendar extends DatePicker implements IJInvControl, IStateControl, IValidatableControl, IFilterControl, IContextMenuAppendable {
++public class JInvCalendar extends DatePicker implements IJInvControl, IStateControl, IValidatableControl, IFilterControl, IContextMenuAppendable, IBindableControl {
++
++    @Override
++    public Property<?> bindingProperty() {
++        return valueProperty();
++    }
++
+ 
+     // private static final Logger logger = getLogger( MethodHandles.lookup().lookupClass() );
+ 
+diff --git a/src/main/java/ru/inversion/fx/form/controls/JInvCalendarTime.java b/src/main/java/ru/inversion/fx/form/controls/JInvCalendarTime.java
+index 661adc6b7678339457a0fb2911ce4682a665f23d..a4d2317ca4e1ba9eef6dbd2b892e3492f992a010 100644
+--- a/src/main/java/ru/inversion/fx/form/controls/JInvCalendarTime.java
++++ b/src/main/java/ru/inversion/fx/form/controls/JInvCalendarTime.java
+@@ -30,6 +30,12 @@ import ru.inversion.utils.scheck.JInvStringWorkerValidationException;
+  */
+ public class JInvCalendarTime extends JInvCalendar {
+ 
++    @Override
++    public javafx.beans.property.Property<?> bindingProperty() {
++        return dateTimeValueProperty();
++    }
++
++
+     // Основное свойство LocalDateTime
+     private ObjectProperty<LocalDateTime> dateTimeValue = new SimpleObjectProperty<>(LocalDateTime.now());
+     private final DateConverter simpleDateConverter = new DateConverter();
+diff --git a/src/main/java/ru/inversion/fx/form/controls/JInvCheckBox.java b/src/main/java/ru/inversion/fx/form/controls/JInvCheckBox.java
+index 79cded4a585fd5902293b07678f98aabed5181af..705a95d11841295a36f21bb87e69d91dee6958c1 100644
+--- a/src/main/java/ru/inversion/fx/form/controls/JInvCheckBox.java
++++ b/src/main/java/ru/inversion/fx/form/controls/JInvCheckBox.java
+@@ -29,7 +29,13 @@ import static ru.inversion.fx.form.controls.JInvTableColumn.COLUMN_SHOW_IN_FILTE
+  *
+  * @author ssu @
+  */
+-public class JInvCheckBox extends CheckBox implements IJInvControl, IValidatableByChangeValueControl, IFilterControl {
++public class JInvCheckBox extends CheckBox implements IJInvControl, IValidatableByChangeValueControl, IFilterControl, IBindableControl {
++
++    @Override
++    public javafx.beans.property.Property<?> bindingProperty() {
++        return selectedProperty();
++    }
++
+ 
+     private static final EventHandler<KeyEvent> READ_ONLY_KEY_FILTER = event -> {
+         var box = (JInvCheckBox) event.getSource();
+diff --git a/src/main/java/ru/inversion/fx/form/controls/JInvCheckBoxString.java b/src/main/java/ru/inversion/fx/form/controls/JInvCheckBoxString.java
+index c84f4a8e4685d5c212430194d4db65183638c06c..0c29f68e9e36b250300e25843a158a0f05e8adae 100644
+--- a/src/main/java/ru/inversion/fx/form/controls/JInvCheckBoxString.java
++++ b/src/main/java/ru/inversion/fx/form/controls/JInvCheckBoxString.java
+@@ -18,6 +18,12 @@ import javafx.beans.value.ObservableValue;
+  */
+ public class JInvCheckBoxString extends JInvCheckBox {
+ 
++    @Override
++    public javafx.beans.property.Property<?> bindingProperty() {
++        return valueProperty();
++    }
++
++
+     public final StringProperty propertyValueChecked = new SimpleStringProperty();
+     public final StringProperty propertyValueUnchecked = new SimpleStringProperty();
+     public final ObjectProperty<OtherValuesEnum> propertyOtherValues = new SimpleObjectProperty<>();
+diff --git a/src/main/java/ru/inversion/fx/form/controls/JInvPasswordField.java b/src/main/java/ru/inversion/fx/form/controls/JInvPasswordField.java
+index e4c9e077d6b6e7cddf58dd089af7a4602e4af29a..d73bdadc4b01eb2ec2673f810409b1a396021012 100644
+--- a/src/main/java/ru/inversion/fx/form/controls/JInvPasswordField.java
++++ b/src/main/java/ru/inversion/fx/form/controls/JInvPasswordField.java
+@@ -20,7 +20,13 @@ import static ru.inversion.fx.form.controls.Controls.*;
+  *
+  * @author ssu @
+  */
+-public class JInvPasswordField extends PasswordField implements IJInvControl, IValidatableControl {
++public class JInvPasswordField extends PasswordField implements IJInvControl, IValidatableControl, IBindableControl {
++
++    @Override
++    public javafx.beans.property.Property<?> bindingProperty() {
++        return textProperty();
++    }
++
+ 
+     private final RequiredState requiredState = new RequiredState(this);
+     private StringProperty textLabelProperty = new SimpleStringProperty("");
+diff --git a/src/main/java/ru/inversion/fx/form/controls/JInvTextArea.java b/src/main/java/ru/inversion/fx/form/controls/JInvTextArea.java
+index 8e47d2f139f54685008a2ed4c69d9fa10f095993..8714ff93dce3bd2bd72c3b0edcabee7539206eab 100644
+--- a/src/main/java/ru/inversion/fx/form/controls/JInvTextArea.java
++++ b/src/main/java/ru/inversion/fx/form/controls/JInvTextArea.java
+@@ -53,7 +53,13 @@ import ru.inversion.utils.converter.TypeConverter;
+  *
+  * @author antonovdi
+  */
+-public class JInvTextArea extends TextArea implements ITextFieldBase {
++public class JInvTextArea extends TextArea implements ITextFieldBase, IBindableControl {
++
++    @Override
++    public javafx.beans.property.Property<?> bindingProperty() {
++        return textProperty();
++    }
++
+ 
+     private final RequiredState requiredState = new RequiredState(this);
+     private StringProperty textLabelProperty = new SimpleStringProperty("");
+diff --git a/src/main/java/ru/inversion/fx/form/controls/JInvTextField.java b/src/main/java/ru/inversion/fx/form/controls/JInvTextField.java
+index 560efd8c43911de488003e4af007e0a917157262..56d5575cf4c8254de27a5939d18a3297d52a1d54 100644
+--- a/src/main/java/ru/inversion/fx/form/controls/JInvTextField.java
++++ b/src/main/java/ru/inversion/fx/form/controls/JInvTextField.java
+@@ -62,7 +62,13 @@ import static ru.inversion.fx.form.controls.JInvTableColumn.COLUMN_SHOW_IN_FILTE
+  * @author antonovdi
+  * @author sulimoff
+  */
+-public class JInvTextField extends TextField implements ITextFieldBase, IStateControl {
++public class JInvTextField extends TextField implements ITextFieldBase, IStateControl, IBindableControl {
++
++    @Override
++    public Property<?> bindingProperty() {
++        return textProperty();
++    }
++
+ 
+     public static final String CONTROL_CASE_SENSITIVE_MODE = "ru.inversion.control.case_sensitive_mode";
+     final private SimpleBooleanProperty validateFromLOV = new SimpleBooleanProperty(this, "validateFromLOV", true);
+diff --git a/src/main/java/ru/inversion/fx/form/controls/JInvValueField.java b/src/main/java/ru/inversion/fx/form/controls/JInvValueField.java
+index 96a9675dcd7a2692f92ad8e9ffa8d2283eb708e8..2e923185e6b7ef0558caa560ce1507ab895952d7 100644
+--- a/src/main/java/ru/inversion/fx/form/controls/JInvValueField.java
++++ b/src/main/java/ru/inversion/fx/form/controls/JInvValueField.java
+@@ -16,6 +16,12 @@ import ru.inversion.utils.converter.TypeConverter;
+  */
+ public abstract class JInvValueField<T> extends JInvTextField  {
+ 
++    @Override
++    public Property<?> bindingProperty() {
++        return valueProperty();
++    }
++
++
+ 
+     /**
+      *
+diff --git a/src/test/probes/gui/BindableControlSmoke.java b/src/test/probes/gui/BindableControlSmoke.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..4a2c62dba8e667df880763d2f54f085ddab8248e
+--- /dev/null
++++ b/src/test/probes/gui/BindableControlSmoke.java
+@@ -0,0 +1,123 @@
++import javafx.application.Platform;
++import javafx.beans.property.Property;
++import javafx.beans.property.SimpleObjectProperty;
++import javafx.beans.property.SimpleStringProperty;
++import javafx.fxml.FXMLLoader;
++import ru.inversion.fx.form.controls.*;
++
++import java.io.ByteArrayInputStream;
++import java.nio.charset.StandardCharsets;
++import java.time.LocalDate;
++import java.time.LocalDateTime;
++import java.util.Objects;
++import java.util.concurrent.FutureTask;
++import java.util.concurrent.TimeUnit;
++import java.util.concurrent.atomic.AtomicReference;
++
++public final class BindableControlSmoke {
++    private static int assertions;
++
++    private static void check(boolean condition, String detail) {
++        if (!condition) {
++            throw new AssertionError(detail);
++        }
++        assertions++;
++    }
++
++    private static <T> Property<T> endpoint(IBindableControl control, Property<T> existing) {
++        check(control.bindingProperty() == existing, control.getClass().getSimpleName() + " existing endpoint");
++        check(control.bindingProperty() == existing, control.getClass().getSimpleName() + " stable identity");
++        return existing;
++    }
++
++    private static <T> void verifyBinding(Property<T> property, Property<T> peer, T next) {
++        T seed = peer.getValue();
++        property.bindBidirectional(peer);
++        try {
++            check(Objects.equals(property.getValue(), seed), "initial projection");
++            property.setValue(next);
++            check(Objects.equals(peer.getValue(), next), "control-to-peer projection");
++            peer.setValue(seed);
++            check(Objects.equals(property.getValue(), seed), "peer-to-control projection");
++        } finally {
++            property.unbindBidirectional(peer);
++        }
++        peer.setValue(next);
++        check(Objects.equals(property.getValue(), seed), "detached peer");
++    }
++
++    private static void exercise() throws Exception {
++        var text = new JInvTextField();
++        var textEndpoint = endpoint(text, text.textProperty());
++        verifyBinding(textEndpoint, new SimpleStringProperty("seed"), "edit");
++        textEndpoint.setValue("");
++        check("".equals(text.getText()) && Controls.getValue(text) == null, "empty raw text and legacy null");
++        var area = new JInvTextArea();
++        endpoint(area, area.textProperty());
++        var password = new JInvPasswordField();
++        endpoint(password, password.textProperty());
++        var inherited = new JInvRegExpTextField();
++        endpoint(inherited, inherited.textProperty());
++
++        var integer = new JInvIntegerField();
++        var numberEndpoint = endpoint(integer, integer.valueProperty());
++        check(integer.bindingProperty() != integer.textProperty(), "typed endpoint is distinct from editor text");
++        verifyBinding(numberEndpoint, new SimpleObjectProperty<>(7), 12);
++        integer.clear();
++        check(numberEndpoint.getValue() == null, "typed clear retains null semantics");
++        var formatted = new JInvTextFieldFormatted();
++        endpoint(formatted, formatted.valueProperty());
++        check(formatted.bindingProperty() != formatted.textProperty(), "formatted String has typed value endpoint");
++
++        var checkBox = new JInvCheckBox();
++        endpoint(checkBox, checkBox.selectedProperty());
++        var stringBox = new JInvCheckBoxString();
++        endpoint(stringBox, stringBox.valueProperty());
++        check(stringBox.bindingProperty() != stringBox.selectedProperty(), "String checkbox endpoint is distinct");
++
++        var calendar = new JInvCalendar();
++        endpoint(calendar, calendar.valueProperty());
++        var dateTime = new JInvCalendarTime();
++        var dateTimeEndpoint = endpoint(dateTime, dateTime.dateTimeValueProperty());
++        check(dateTime.bindingProperty() != dateTime.valueProperty(), "date-time endpoint is distinct from date");
++        LocalDateTime seed = LocalDate.of(2026, 4, 2).atTime(14, 15);
++        verifyBinding(dateTimeEndpoint, new SimpleObjectProperty<>(seed), seed.plusDays(1));
++
++        Object[] excluded = {new JInvComboBox<>(), new JInvChoiceBox<>(), new JInvListView<>(),
++                new javafx.scene.control.TextField(), new javafx.scene.control.TableView<>()};
++        for (Object control : excluded) {
++            check(!(control instanceof IBindableControl), control.getClass().getSimpleName() + " remains excluded");
++        }
++        String fxml = """
++                <?import ru.inversion.fx.form.controls.JInvTextField?>
++                <JInvTextField xmlns:fx="http://javafx.com/fxml/1" fieldName="sample" text="seed"/>
++                """;
++        JInvTextField loaded = new FXMLLoader().load(new ByteArrayInputStream(fxml.getBytes(StandardCharsets.UTF_8)));
++        check("sample".equals(loaded.getFieldName()) && "seed".equals(loaded.getText()), "existing FXML setters");
++        endpoint(loaded, loaded.textProperty());
++    }
++
++    public static void main(String[] args) throws Exception {
++        var asyncFailure = new AtomicReference<Throwable>();
++        Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
++        Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
++            asyncFailure.compareAndSet(null, error);
++            error.printStackTrace();
++        });
++        var task = new FutureTask<Void>(() -> {
++            exercise();
++            return null;
++        });
++        try {
++            Platform.startup(() -> Platform.runLater(task));
++            task.get(15, TimeUnit.SECONDS);
++            if (asyncFailure.get() != null) {
++                throw new AssertionError(asyncFailure.get());
++            }
++            System.out.println("BND-004 PASS assertions=" + assertions);
++        } finally {
++            Platform.exit();
++            Thread.setDefaultUncaughtExceptionHandler(previous);
++        }
++    }
++}
+```
