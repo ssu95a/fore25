@@ -6719,3 +6719,22 @@ Independent Windows rerun from D:\Java\Projects\fore25, origin/migration/java25-
     }
 
 STOP after final gate. No further scope activated.
+
+
+## Reply FP-007
+
+**PARTIAL / STOP.** Baseline local and live origin `migration/java25-correctness` both `93b34f54a2851541677e7c724c3194dadaa1e0b3`, clean tracked and untracked worktree. JDK 25.0.1, JavaFX 25+29, interactive console session 1. Independent shown desktop preflight passed with window and editor focus, child PID 6824 exit 0 (0x00000000), runner PID 16708 exit 0, no timeout.
+
+The shown fixture used the actual JInvNumberField with the public JavaFX IntegerStringConverter, JInvTextField, a bidirectionally bound SimpleObjectProperty, actual ValidMan registrations and ButtonValidationListener. Edits used direct replaceText/appendText/clear, and departure used requestFocus. No hardware or Robot input was used. In the captured trace, successive valid edits projected 1 and 12 without business calls. Appending x preserved text 12x and model 12, set ERROR, and a programmatic departure restored the original focus owner without business calls. Correction to 12 restored VALUE and the next departure called the validator and calculator once. Repeat departure without edits did not call them. Clear produced null and State.NULL, with a subsequent validator and calculator call with null. For successful transitions the observed Scene focusOwner notification followed the local editor focus and the validation callbacks. The passive observer saw no focusOwner change for the reentrant ERROR return in this trace. These are partial observations from a fixture with startup and error-presentation faults. The trace samples values at phase boundaries and cannot establish every nested state or commit transition.
+
+First fixture launch exited 1 (0x00000001), runner 1, no timeout. The Java launcher treated the Application subclass as a JavaFX application and could not locate runtime components on the classpath. This launch failure is preserved. The corrected standalone launcher reached the Stage, finished with child PID 4408 exit 0 (0x00000000), runner PID 1748 exit 0, no timeout and a direct-route marker. stderr nevertheless recorded JavaFX listener NullPointerExceptions: ValidViewDecorator.getPrefService during validator registration and SoundPlayer.playSound during ERROR presentation both dereferenced an absent BaseApp.APP(). The marker and exit codes therefore do not qualify this run as a clean pass. Full validation/error presentation, keyboard and mouse routes, action admission/replay, real form OK/Cancel, other control types, shared model views and model writes during ERROR remain UNKNOWN. A clean offline fixture needs the real BaseApp preference and sound context before this baseline can be completed.
+
+Raw evidence and commands in `D:\Java\Projects\fore-research\codex-fp007-009`: `Preflight.ps1`, `Direct.ps1`, source inputs, raw stdout/stderr, timestamps, PID and exit records, input hashes, and `launcher-failure`. From PowerShell invoke `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<research directory>\Preflight.ps1"`, then the same command with `Direct.ps1` for the captured fixture. Production, tracked tests and frozen fixtures were left untouched.
+
+## Reply FP-008
+
+**BLOCKED / verdict UNKNOWN.** Exact baseline `93b34f54a2851541677e7c724c3194dadaa1e0b3`. FP-007 supplied a passive Scene/local ordering trace with an incomplete legacy application context. Under the sequential STOP condition, no coordinator comparison was run. Evidence and blocker are recorded in Reply FP-007. Establish a clean real-editor baseline before comparing coordinators.
+
+## Reply FP-009
+
+**BLOCKED.** Exact baseline `93b34f54a2851541677e7c724c3194dadaa1e0b3`. Sequential STOP at FP-007 prevented the end-to-end matrix. The provisional direct-route log is preserved at the location in Reply FP-007. No compatibility verdict or production slice is proposed before characterization resumes.
