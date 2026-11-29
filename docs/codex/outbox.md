@@ -6774,3 +6774,24 @@ Evidence: D:/Java/Projects/fore-research/codex-fp011-013. Exact invocation: powe
 ## Reply FP-013
 
 **BLOCKED.** Baseline 93b34f54a2851541677e7c724c3194dadaa1e0b3. Sequential STOP at FP-011. No calculation or cycle-safety experiments or conclusions. FP-007 through FP-009 remain parked.
+
+
+## Reply FP-011 continuation (1b72839)
+
+**PARTIAL / STOP.** Exact clean local and remote production baseline 93b34f54a2851541677e7c724c3194dadaa1e0b3 on migration/java25-correctness. Reverified installed JInvCommon-1.0.0.jar SHA-256 7EAAC9468651F0F90FC7C99029588819839A2E71C9B26FB110A0C1C9A2117E98. JDK 25.0.1, javafx-base 25 Windows artifact. Read separate GitHub blob b9c09c79d4ad57a21db2a2fecb6126179c915677. Lines 190–194 and 531 confirm BigDecimal.longValue and Integer.valueOf on those reference paths. Installed JAR source identity remains unverified.
+
+The authorized correction catches NumberFormatException and TypeConverterException only in conversion. Invalid String now preserves prior value and notifications with false from tryApplyValue and expected rejection from applyValue. Unexpected fixture IllegalStateException and bound-property write refusal propagate. Non-null input converted to null is rejected. The prototype checks output class, but did not independently exercise a wrong non-null result in this continuation. Unsupported Object -> LocalDate and sampled primitive int conversions yielded ClassCastException in the real converter. Legacy numeric loss was reproduced; no strict production policy is established.
+
+The program emitted 13 assertion successes and a PASS marker. Child PID 7056 exited 0 (0x00000000), runner PID 5520 exited 1, timeout false, 15:25:37.985 to 15:25:40.000 local time. Raw stderr contains two ClassCastExceptions reported by JavaFX's listener path at FP011.java:87–88. The raw upstream injection bypassed set and published String into a property read by a typed listener. Restoring Integer caused another notification with a previous String. This is a concrete unsafe binding counterexample and an unexpected harness outcome under the existing gate. The runner correctly rejected the marker. Standard same-type bidirectional binding worked in the fixture. Normalized and rejected raw bidirectional writes printed equal values on both ends in this particular setup and rejected write reported through the temporarily installed handler. The log does not distinguish the runtime types in that raw bidirectional case and does not establish a general restoration/projection guarantee. Restrict supported binding to typed peers with compatible upstream contracts.
+
+Completed standalone timings are provisional because the overall run failed. Median ms and min–max for two million writes+reads, without observer: Simple 5.06 [5.02–5.72], Fore 11.63 [11.26–12.04]. With one identical change listener: Simple 17.90 [17.18–19.40], Fore 19.46 [19.43–20.34]. Fore mixed and slow medians were 6.60 [3.56–7.49] and 6.59 [5.01–8.23] ms per 200,000 operations. Two warmup and five measured batches apiece, single JVM, matched pre-created input and checksum for matched pairs, no allocation counter or retained-heap measurement. No optimization conclusion from this run.
+
+Evidence: D:/Java/Projects/fore-research/codex-fp011-013/continuation-1b72839. Run command: powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<continuation>/Run.ps1" FP011. Raw streams/status, original and continuation SHA-256 manifests and source reference excerpts retained. Exactly one corrected run. STOP under original gate, no rerun.
+
+## Reply FP-012 continuation (1b72839)
+
+**BLOCKED.** Baseline 93b34f54a2851541677e7c724c3194dadaa1e0b3. Sequential STOP after the FP-011 runner failure. The clarified candidate-operation context and cross-field reads remain untested.
+
+## Reply FP-013 continuation (1b72839)
+
+**BLOCKED.** Baseline 93b34f54a2851541677e7c724c3194dadaa1e0b3. Sequential STOP after the FP-011 runner failure. No calculation or cycle-safety execution. FP-007–009 remain parked.
