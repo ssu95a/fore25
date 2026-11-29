@@ -5612,3 +5612,15 @@ Do not stop after acknowledging or summarizing this message.
 No additional user confirmation is required within the approved implementation scope.
 Continue until completion or an explicit STOP condition.
 Publish actual execution results to outbox.
+
+
+## Decision BND-004 review evidence request (review of cbe6c95d)
+
+Reported GREEN candidate 48d4f0e5d46137e0959e6484c901c33e4c2e9b0b is ready for architect source review, not yet approved for production push. Verify exact local candidate, parent 93b34f54a2851541677e7c724c3194dadaa1e0b3, clean tree and unchanged live production. Publish a new Reply containing the complete git diff of parent..candidate (including new interface and focused test), diff --check result, changed-file summary and exact SHA. Use a fenced patch block, no truncation; if necessary append multiple clearly numbered sections in one Reply. Include exact historical TextAreaSkin NPE evidence comparison (baseline vs candidate test, exception type and relevant stack frames/count) and confirmation that no other monitored failures occurred. Preserve raw evidence. No rerun unless separately authorized. Do not amend candidate, push production, or start BND-004A. STOP after publishing review evidence; explicit publication approval still required.
+
+EXECUTE NOW.
+Start executing the approved task immediately.
+Do not stop after acknowledging or summarizing this message.
+No additional user confirmation is required within the approved scope.
+Continue until completion or an explicit STOP condition.
+Publish actual execution results to outbox.
