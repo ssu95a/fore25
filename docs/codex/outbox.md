@@ -6755,3 +6755,22 @@ Input group invoked input/Preflight.ps1 then input/Input.ps1 the same way. Indep
 ## Reply FP-009 continuation (e307608)
 
 **BLOCKED.** Baseline 93b34f54a2851541677e7c724c3194dadaa1e0b3. Sequential STOP prevented the end-to-end matrix. Controller source confirms ValidMan.validate precedes onOK for VM_EDIT, VM_INS and VM_NONE when a manager exists. Cancel has a separate onCancel branch. No runtime verdict or production slice.
+
+
+## Reply FP-011
+
+**PARTIAL / STOP.** Clean exact local and live origin baseline 93b34f54a2851541677e7c724c3194dadaa1e0b3 on migration/java25-correctness verified before and after. Headless only. JDK 25.0.1+8-LTS-27, javafx-base 25 Windows artifact. Loaded converter was D:/Java/.m2/repository/ru/inversion/JInvCommon/1.0.0/JInvCommon-1.0.0.jar, SHA-256 7EAAC9468651F0F90FC7C99029588819839A2E71C9B26FB110A0C1C9A2117E98, compiled from TypeConverter.java according to javap. No source revision verified.
+
+Actual converter results: null -> null; assignable Integer -> Number preserves the Integer; unsupported Object -> LocalDate and conversion to primitive int in the sampled calls throw ClassCastException; Long.MAX_VALUE -> Integer gives -1; BigDecimal 8.75 -> Integer and Long gives 8; Integer 257 -> Byte gives 1; empty String -> Integer gives null; bad String -> Integer throws NumberFormatException directly. A custom non-null Seed conversion returned null and replacement registration altered subsequent conversion. Registry mutation was isolated to the child JVM.
+
+Five prototype assertions passed before the execution blocker: assignable/null fast path bypassed conversion; assignable subtype accepted; converted null from non-null input rejected without changing value/notifications; replacement registry conversion used; raw setValue routed through conversion. The next assertion expected tryApplyValue("bad") to return false. The actual artifact let NumberFormatException escape; the prototype only classified TypeConverterException and non-null-to-null/wrong-result outcomes. This is a probe failure and evidence against a catch policy based only on TypeConverterException. Stop at this first runtime execution blocker, with no rerun. Future policy should hinge on explicit supported conversion routes and expected failures of each route; broad RuntimeException swallowing can hide defects in registered converters/listeners, and output class checks do not establish losslessness. Binding routes and benchmark were not reached; there are no performance or binding results.
+
+Evidence: D:/Java/Projects/fore-research/codex-fp011-013. Exact invocation: powershell.exe -NoProfile -ExecutionPolicy Bypass -File "D:/Java/Projects/fore-research/codex-fp011-013/Run.ps1" FP011. Raw streams and signed/hex statuses in FP011.stdout, FP011.stderr and FP011.status. Child PID 17388 exit 1 (0x00000001), runner PID 6756 exit 1, no timeout or PASS marker. FP011.first-compile files preserve the earlier, explained compile diagnostic: IConverter has to and from, so the fixture was corrected to implement both. sha256.csv captures input and artifact hashes.
+
+## Reply FP-012
+
+**BLOCKED.** Baseline 93b34f54a2851541677e7c724c3194dadaa1e0b3. Sequential STOP at FP-011. Preliminary source observations only: FXEntity.commit invokes bean setters and onCommit before advancing changed initial snapshots; EntityDBHandler calls commit while preparing DAO update arguments. JInvPropertyFactory emits specialized Boolean/String/nullable integer/long properties. Acceptance, reentrancy and commit-guard experiments remain unrun. Evidence and blocker in Reply FP-011.
+
+## Reply FP-013
+
+**BLOCKED.** Baseline 93b34f54a2851541677e7c724c3194dadaa1e0b3. Sequential STOP at FP-011. No calculation or cycle-safety experiments or conclusions. FP-007 through FP-009 remain parked.
