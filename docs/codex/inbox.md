@@ -5663,3 +5663,23 @@ Do not stop after acknowledging or summarizing this message.
 No additional user confirmation is required within the approved scope.
 Continue until completion or an explicit STOP condition.
 Publish actual execution results to outbox.
+
+
+## Decision BND-004A.1 — Consolidate Controls logical-child traversal (review of 0b789d10)
+
+APPROVED by user. BND-004A characterization accepted for tested scope (26 assertions, clean exits). Begin bounded production slice at exact clean local/live baseline 48d4f0e5d46137e0959e6484c901c33e4c2e9b0b, migration/java25-correctness.
+
+New roadmap decision: remove the dedicated JInvListView binding route from the redesigned Binder in BND-006, with explicit legacy migration/compatibility review before changing existing Binder behavior. Keep JInvListView itself and its existing Controls custom-value route; separate future CTRL-201 global refactoring of JInvListView (selection model, display item vs model key, valueFactory, NULL and listeners). Do not implement either change in this slice.
+
+Scope now: Controls.java only for production. Consolidate duplicate recursion/logical-child dispatch in helperGetListControlsInternal and helperGetListNodeInternal. Preserve all public/protected descriptors, ordering, exact result identity, predicate invocation trace and semantics, control admission (ButtonBar/Pane exclusions before control predicate), node scope-before-selection and subtree pruning, null/default predicates, logical content including hidden tabs and empty containers, existing internal editor/skin boundaries and nested-controller scope. Keep existing container encounter order and distinct wrapper admission policies; do not normalize differences unless separately authorized. No per-node closure/list/wrapper allocation introduced; avoid streams/new intermediate collections on the traversal hot path. No changes to fieldName, metadata, non-Node collection, getValue/setValue, disable/enable, Tooltip, Binder or control hierarchy. No new general traversal API.
+
+Compare exact baseline/candidate visitation and callback traces, including hidden/empty content, nested containers/controllers, explicitly installed skins, accepted/excluded roots, null/default predicates and scope. Characterize callback reentrancy/mutation where supported; do not claim equivalence beyond evidence. Use existing offline compile/test infrastructure, focused baseline/candidate traversal regression probe, ABI/frozen consumer checks and full existing 80/80 legacy regression plus BND-004 focused capability gate. Fresh independent desktop preflight before shown focus groups, no Robot/physical input, retain raw streams, child/runner exits, markers, artifact hashes and time bounds; preserve historical diagnostics and STOP on unexpected failures. No blanket clean, no frozen fixture recompilation, no weakening assertions. Report source/allocation design delta, not unsupported measured heap claims.
+
+On GREEN create one local production commit; do not push before architect review. Publish Reply BND-004A.1 with exact SHA/parent, complete candidate patch (including focused test), diff --check, regression and ABI evidence, baseline diagnostic comparison if any and remaining UNKNOWN. STOP for review; no BND-005/006, CTRL-201, other Controls behavior changes or FP-014. Main and other repositories read-only.
+
+EXECUTE NOW.
+Start executing the approved task immediately.
+Do not stop after acknowledging or summarizing this message.
+No additional user confirmation is required within the approved scope.
+Continue until completion or an explicit STOP condition.
+Publish actual execution results to outbox.
