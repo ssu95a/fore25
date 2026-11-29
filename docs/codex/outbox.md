@@ -6795,3 +6795,20 @@ Evidence: D:/Java/Projects/fore-research/codex-fp011-013/continuation-1b72839. R
 ## Reply FP-013 continuation (1b72839)
 
 **BLOCKED.** Baseline 93b34f54a2851541677e7c724c3194dadaa1e0b3. Sequential STOP after the FP-011 runner failure. No calculation or cycle-safety execution. FP-007–009 remain parked.
+
+
+## Reply FP-011 continuation (09f6c40)
+
+**PARTIAL / STOP.** Exact clean local and live origin baseline 93b34f54a2851541677e7c724c3194dadaa1e0b3 on migration/java25-correctness verified before and after. Installed JInvCommon JAR reverified SHA-256 7EAAC9468651F0F90FC7C99029588819839A2E71C9B26FB110A0C1C9A2117E98. JDK 25.0.1 and javafx-base 25 Windows artifact. Earlier failed runs and provisional data preserved. Raw incompatible unidirectional binding remains UNSUPPORTED / CHARACTERIZED COUNTEREXAMPLE, independently of this run.
+
+Seven assertions passed in the isolated gate, including invalid string rejection without modification and throwing applyValue. Then FP011.java:88 raised AssertionError. Source inspection identified a harness-edit defect: removing the raw upstream-injection line also removed p.bind(bound), which was on the same line. The property was unbound when the refusal assertion ran. This result is not evidence of a bound-property regression. A future attempt should explicitly bind the compatible peer and assert isBound before the refusal check. No additional execution under the STOP mandate. New wrong-result assertion, typed/raw bidirectional results and fresh benchmark were not reached. Legacy lossiness again printed from the installed JAR.
+
+Headless execution ran 18:47:37.205 to 18:47:38.552 local time, child PID 11752 exit 1 (0x00000001), runner PID 3536 exit 1, no timeout or marker. Reproduction command: powershell.exe -NoProfile -ExecutionPolicy Bypass -File "D:/Java/Projects/fore-research/codex-fp011-013/continuation-09f6c40/Run.ps1" FP011. Raw source, stdout/stderr, signed and hex exit status and sha256.csv in that directory.
+
+## Reply FP-012 continuation (09f6c40)
+
+**BLOCKED.** Baseline 93b34f54a2851541677e7c724c3194dadaa1e0b3. The FP-011 supported gate stopped on a fixture setup defect before this package. No acceptance-context run.
+
+## Reply FP-013 continuation (09f6c40)
+
+**BLOCKED.** Baseline 93b34f54a2851541677e7c724c3194dadaa1e0b3. The FP-011 supported gate stopped before this package. No calculator or cycle-safety run. FP-007 through FP-009 remain parked.
