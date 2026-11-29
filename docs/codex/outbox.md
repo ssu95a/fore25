@@ -6738,3 +6738,20 @@ Raw evidence and commands in `D:\Java\Projects\fore-research\codex-fp007-009`: `
 ## Reply FP-009
 
 **BLOCKED.** Exact baseline `93b34f54a2851541677e7c724c3194dadaa1e0b3`. Sequential STOP at FP-007 prevented the end-to-end matrix. The provisional direct-route log is preserved at the location in Reply FP-007. No compatibility verdict or production slice is proposed before characterization resumes.
+
+
+## Reply FP-007 continuation (e307608)
+
+**PARTIAL / STOP.** Clean local and live origin baseline 93b34f54a2851541677e7c724c3194dadaa1e0b3 on migration/java25-correctness. All evidence in D:/Java/Projects/fore-research/codex-fp007-009/continuation-e307608. Original material preserved and hashed separately. External harness uses the BaseApp, ViewPrefAppService and CACHE_AppProperties pattern from FEActionDelegationSmoke, closes the tooltip and releases app context, and escalates asynchronous listener failures. No tracked changes. Use powershell.exe -NoProfile -ExecutionPolicy Bypass -File with Preflight.ps1 then Direct.ps1 in that directory. JDK 25.0.1, JavaFX 25+29. Preflight child PID 14420 and runner PID 15664 and direct child PID 5452 and runner PID 7116 each exited 0 (native 0x00000000), with markers and no timeout or unexpected listener errors. Raw logs/status and continuation-sha256.csv are in that directory.
+
+Direct replaceText/appendText projected 12 without business calls, 12x retained the text and model 12 in ERROR, and requestFocus returned to the numeric editor with no business calls. Correcting to 12 restored VALUE, next departure ran the rules once, repeat departure did not, and clear projected null. Scene notification followed local and business callbacks on successful transitions and was absent for the reentrant ERROR return. This was direct input, separate from native traversal.
+
+Input group invoked input/Preflight.ps1 then input/Input.ps1 the same way. Independent preflight passed (child PID 7304, runner 13964 exits 0/0, no timeout). Robot case failed the first valid Tab assertion (child PID 2644 native 1 / 0x00000001, runner PID 8044 exit 1, no timeout, no marker). The Stage was focused at injection and the next observation still showed numeric focus with no key event recorded by the Scene filter by that point. Native delivery versus the one-pulse/one-FX-turn observation deadline remains unresolved. This is not evidence of a traversal defect. Stopped without retry under the assignment. A future event-driven delivery check with a separate bounded deadline is recommended. Remaining input routes, other controls and shared model cases are UNKNOWN. See input/direct.status, direct.stdout and direct.stderr alongside the input preflight logs.
+
+## Reply FP-008 continuation (e307608)
+
+**BLOCKED / UNKNOWN.** Baseline 93b34f54a2851541677e7c724c3194dadaa1e0b3. Passive direct-route Scene/local ordering was observed. FP-007 input execution STOP prevented the coordinator comparison. Raw evidence in Reply FP-007 continuation.
+
+## Reply FP-009 continuation (e307608)
+
+**BLOCKED.** Baseline 93b34f54a2851541677e7c724c3194dadaa1e0b3. Sequential STOP prevented the end-to-end matrix. Controller source confirms ValidMan.validate precedes onOK for VM_EDIT, VM_INS and VM_NONE when a manager exists. Cancel has a separate onCancel branch. No runtime verdict or production slice.
