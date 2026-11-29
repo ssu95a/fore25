@@ -5865,3 +5865,21 @@ Do not stop after acknowledging or summarizing this decision.
 No additional confirmation is needed for the approved opt-in, test controller, internal ValidMan/ReqValidator changes or local engineering decisions.
 Continue through successful intermediate gates until the extended package is complete or a genuine remaining STOP condition occurs.
 Publish actual execution results to outbox.
+
+
+## Decision BND-005 — defer isolated retirement shutdown diagnosis; continue GUI package (review of d3a68ce2)
+
+APPROVED by user: defer investigation of the isolated shown retirement JVM shutdown timeout until the future ThreadPoolManager research package. Current priority is GUI/Binder implementation. This is an explicit narrow risk acceptance for the observed retirement run, not a GREEN execution gate, not a proven ThreadPoolManager root cause and not a blanket timeout waiver.
+
+Retain all original evidence: 13 retirement assertions and PASS marker followed by forced child exit -1, outer 1, Timeout=True; natural JVM exit was not achieved. Root cause UNKNOWN. Preserve the earlier fixture correction, process status and raw streams. Do not rerun this shutdown diagnostic or change production ThreadPoolManager, executor shutdown, application lifecycle or test assertions to mask it. Record a separate deferred ThreadPoolManager investigation item referencing this exact evidence. Functional retirement evidence remains scoped to the tested assertions.
+
+Verify candidate source/artifact identity and clean previously completed gates (80/80, focused direct 10, capability 46, traversal 13, ABI, frozen consumers and external WAIT). Complete any independently feasible missing functional ownership checks required by the managed contract (especially mixed Required release order and exact registration ownership); do not block them on the deferred shutdown-only issue. No need to rerun unchanged completed gates. If no other blocker exists, authorize a local BND-005 commit with status FUNCTIONAL GATES PASSED / RETIREMENT SHUTDOWN DEFERRED, not unconditional GREEN. Include exact SHA, parent, complete patch and residual risks in Reply. Do not push.
+
+Proceed immediately through BND-006A/B/C under c0599e3f and the later approved ownership/opt-in/autonomy decisions. Do not request renewed permission for the already accepted isolated timeout or the local commit and ordinary successful stage transitions. Continue independently safe GUI work; CTRL-201 and FP-014 remain design-only. Strict production gates still apply to any new failure, including new shutdown/timeouts, regressions or evidence mismatches. Final cumulative review must explicitly carry the deferred retirement shutdown issue and any affected coverage. No production push of BND-005 or later before final architect review.
+
+EXECUTE NOW.
+Resume the GUI/Binder implementation package immediately.
+Do not stop after acknowledging or summarizing this decision.
+No additional confirmation is needed for this narrow deferral or approved intermediate local commits.
+Continue until package completion or a new genuine STOP condition.
+Publish actual execution results to outbox.
