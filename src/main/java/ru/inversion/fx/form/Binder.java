@@ -550,15 +550,10 @@ public class Binder {
 
             if (cb.getValueFactory() != null) {
 
-                cb.valueProperty().addListener((Observable observable) -> {
+                bindMappedSelection(fxEntity, fieldName, cb.valueProperty(), observable -> {
                     Function<T, R> valueFactory = cb.getValueFactory();
                     fxEntity.getProperty(fieldName).setValue(valueFactory.apply((T) ((ObjectProperty) observable).get()));
-
-                });
-
-                fxEntity.getProperty(fieldName).addListener((ObservableValue observable, Object oldValue, Object newValue) -> {
-                    cb.setSelectedValue((R) newValue);
-                });
+                }, cb::setSelectedValue);
 
             } else {
                 cb.valueProperty().bindBidirectional(fxEntity.getProperty(fieldName));
@@ -598,6 +593,12 @@ public class Binder {
         }
     }
 
+    private static <T, R> void bindMappedSelection(IFXEntity<?> entity, String fieldName, ObjectProperty<T> selection,
+                                                    Consumer<Observable> writeSelection, Consumer<R> selectKey) {
+        selection.addListener((Observable observable) -> writeSelection.accept(observable));
+        entity.<R>getProperty(fieldName).addListener((observable, oldValue, newValue) -> selectKey.accept(newValue));
+    }
+
     public static <T, P> void bindChoiceBox(JInvChoiceBox<T, P> choiceBox, IDataSet<T> dataSet, IFXEntity fxEntity, Function<T, P> valueGetter) throws Exception {
         DSChoiceBoxAdapter a = new DSChoiceBoxAdapter(dataSet, choiceBox, fxEntity, valueGetter);
     }
@@ -608,16 +609,11 @@ public class Binder {
 
             if (cb.getValueFactory() != null) {
 
-                cb.valueProperty().addListener((Observable observable) -> {
+                bindMappedSelection(fxEntity, fieldName, cb.valueProperty(), observable -> {
                     Function<T, R> valueFactory = cb.getValueFactory();
                     T value = cb.getValue();
                     fxEntity.getProperty(fieldName).setValue(value == null ? null : valueFactory.apply(value));
-
-                });
-
-                fxEntity.getProperty(fieldName).addListener((ObservableValue observable, Object oldValue, Object newValue) -> {
-                    cb.setSelectedValue((R) newValue);
-                });
+                }, cb::setSelectedValue);
 
             } else {
                 cb.valueProperty().bindBidirectional(fxEntity.getProperty(fieldName));
