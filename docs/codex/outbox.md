@@ -7277,3 +7277,252 @@ Original row 03 runner starts a child JVM and waits for its natural exit; full-g
 Fresh independent desktop preflight passed. Both snapshots used separate copies of compiled classes and identical dependencies and test launcher. Baseline Controls source from exact git archive; candidate Controls and untracked test copied and hashed. Controls compiled separately into each isolated classpath. Same established instrumented ForeActionInvocation runner, adjusted only to select isolated classes. Initial preparation stderr-redirection failure was a PowerShell handling of a javac informational note, before any scenario execution; direct process streams resolved it. One run per snapshot, with monotonic deadline. Baseline child PID 13376 and runner PID 16052, exits 0/0 (0x00000000), elapsed 6432 ms. Candidate child PID 4008 and runner PID 4968, exits 0/0 (0x00000000), elapsed 5813 ms. Both ACT-004 PASS, no timeout, no unexpected stderr notification, only JavaFX startup/classpath warning. Both exited naturally; no forced cleanup in diagnostic.
 
 Exact invocation from checkout: powershell.exe -NoProfile -ExecutionPolicy Bypass -File target/bnd-004a1-row03-diagnostic/Compare.ps1. Evidence under target/bnd-004a1-row03-diagnostic: preflight, results.csv, raw streams, process observations, runner scripts, source/class/JDK/dependency hashes and evidence-sha256.csv (manifest hash ACEA06F7E2EFD97EF754D85742885FA3BA0A14F4E505C068B2F7A1E8E9686AAA). Prior RED remains untouched. Root cause UNKNOWN; no evidence of a traversal regression in these two isolated runs. Full gate and frozen group remain stopped.
+
+
+## Reply BND-004A.1 final gate
+
+**GREEN / LOCAL COMMIT / STOP for architect review.** Candidate f7bfda64e79589311f3b6e81f48d730858510d2c, sole parent 48d4f0e5d46137e0959e6484c901c33e4c2e9b0b. Local migration/java25-correctness clean. Live production remains at parent. No production push. git diff --check passed. Exactly two files: Controls.java private logical traversal consolidation and ControlsTraversalSmoke.java. One capturing visitor per invocation, no per-node closure, list, wrapper or stream added. Existing public/protected javap identical. Baseline/candidate 13 assertions with identical traces and 46 capability assertions retained by matching source, diagnostic snapshot, classpath and compiled control hashes. The earlier offline compile evidence applies to these exact artifacts.
+
+New independently preflighted full legacy matrix from row 01 passed 80/80, expected markers and natural JVM/runner 0/0 in each, no timeout, monotonic elapsed times and PID/streams saved. Row 03 ForeActionInvocation ACT-004 PASS in 5353 ms (JVM 1076, runner 4608). Original failed full gate and isolated diagnostic are preserved; original timeout root cause UNKNOWN. TextAreaContextMenuLifecycle has precisely two historical JavaFX Application Thread NullPointerExceptions with TextAreaSkin$ContentView.layoutChildren:1196 and TextArea.isWrapText; compared with published parent run stderr, complete stack payload from line 3 onward matches. No other monitored diagnostics. Separately preflighted frozen keys, key-edges, meta and bridge passed with unchanged isolated hashes and natural 0/0; external frozen WAIT also passed 0/0, child 7748 and runner 18036. No recompilation of frozen fixtures or Robot. Untested third-party and traversal mutation cases remain UNKNOWN.
+
+Evidence in target/bnd-004a1-final (Gate.ps1, Full.ps1, Frozen.ps1, matrix.csv, each raw stdout/stderr, preflights, external.csv, dependency-artifacts.csv and evidence-sha256.csv). Prior focused/ABI evidence in target/bnd-004a1-validation; frozen raw streams under target/act-016-fixture/bnd004a1final-* and direct.csv. No later scope activated.
+
+Complete git diff --no-ext-diff --binary --full-index parent candidate, SHA-256 583BC9493DA69BCC6D15785535FC38FA3E9DBFE9BA7A28BF49DB7D99D1B3BBF6.
+
+```patch
+diff --git a/src/main/java/ru/inversion/fx/form/controls/Controls.java b/src/main/java/ru/inversion/fx/form/controls/Controls.java
+index 0dc35c1aa7be0fe4303cf7dbd4f2b70891699698..3877ab3d4024087e5613f5ea84c26bc669289e85 100644
+--- a/src/main/java/ru/inversion/fx/form/controls/Controls.java
++++ b/src/main/java/ru/inversion/fx/form/controls/Controls.java
+@@ -32,6 +32,7 @@ import java.time.LocalDate;
+ import java.time.LocalDateTime;
+ import java.time.LocalTime;
+ import java.util.*;
++import java.util.function.Consumer;
+ import java.util.function.Predicate;
+ import java.util.stream.Stream;
+ 
+@@ -639,63 +640,29 @@ public class Controls {
+         }
+     }
+ 
+-    private static void helperGetListControlsInternal( List<Control> controlList, Node n, Predicate<Control> predicat ) {
+-        if ( n instanceof ButtonBar || n instanceof Pane ) {
+-        } else if ( n instanceof Control && predicat.test( (Control) n ) ) {
+-            controlList.add( (Control) n );
+-        }
+-        if ( n instanceof SplitPane ) {
+-            SplitPane pane = (SplitPane) n;
+-            for (Node item : pane.getItems()) {
+-                helperGetListControlsInternal( controlList, item, predicat );
+-            }
+-        } else if ( n instanceof TabPane ) {
+-            ( (TabPane) n ).getTabs().forEach( ( Tab t ) -> {
+-                helperGetListControlsInternal( controlList, t.getContent(), predicat );
+-            } );
+-        } else if ( n instanceof ScrollPane ) {
+-            helperGetListControlsInternal( controlList, ( (ScrollPane) n ).getContent(), predicat );
+-        } else if ( n instanceof TitledPane ) {
+-            helperGetListControlsInternal( controlList, ( (TitledPane) n ).getContent(), predicat );
+-        } else if ( n instanceof Parent && !( n instanceof JInvCalendar ) &&
+-                !( n instanceof Spinner ) &&
+-                !( n instanceof JInvXMLViewer ) &&
+-                !( n instanceof JInvTable ) &&
+-                !( n instanceof JInvTextField ) ) {
+-            for (Node child : ((Parent) n).getChildrenUnmodifiable()) {
+-                helperGetListControlsInternal( controlList, child, predicat );
+-            }
+-        }
+-    }
+-
+-    private static void helperGetListNodeInternal( List<Node> nodeList, Node n, Predicate<Node> predicat,
+-                                                   Predicate<Node> withinScope ) {
+-        if ( n == null || !withinScope.test(n) ) {
++    private static void visitLogicalNodes(Node node, Predicate<Node> withinScope, Consumer<Node> visit) {
++        if (node == null || !withinScope.test(node)) {
+             return;
+         }
+-        if ( predicat.test( n ) ) {
+-            nodeList.add( n );
+-        }
+-        if ( n instanceof SplitPane ) {
+-            SplitPane pane = (SplitPane) n;
+-            for (Node item : pane.getItems()) {
+-                helperGetListNodeInternal( nodeList, item, predicat, withinScope );
++        visit.accept(node);
++
++        if (node instanceof SplitPane pane) {
++            for (Node child : pane.getItems()) {
++                visitLogicalNodes(child, withinScope, visit);
++            }
++        } else if (node instanceof TabPane pane) {
++            for (Tab tab : pane.getTabs()) {
++                visitLogicalNodes(tab.getContent(), withinScope, visit);
+             }
+-        } else if ( n instanceof TabPane ) {
+-            ( (TabPane) n ).getTabs().forEach( ( Tab t ) -> {
+-                helperGetListNodeInternal( nodeList, t.getContent(), predicat, withinScope );
+-            } );
+-        } else if ( n instanceof ScrollPane ) {
+-            helperGetListNodeInternal( nodeList, ( (ScrollPane) n ).getContent(), predicat, withinScope );
+-        } else if ( n instanceof TitledPane ) {
+-            helperGetListNodeInternal( nodeList, ( (TitledPane) n ).getContent(), predicat, withinScope );
+-        } else if ( n instanceof Parent && !( n instanceof JInvCalendar ) &&
+-                !( n instanceof Spinner ) &&
+-                !( n instanceof JInvXMLViewer ) &&
+-                !( n instanceof JInvTable ) &&
+-                !( n instanceof JInvTextField ) ) {
+-            for (Node child : ((Parent) n).getChildrenUnmodifiable()) {
+-                helperGetListNodeInternal( nodeList, child, predicat, withinScope );
++        } else if (node instanceof ScrollPane pane) {
++            visitLogicalNodes(pane.getContent(), withinScope, visit);
++        } else if (node instanceof TitledPane pane) {
++            visitLogicalNodes(pane.getContent(), withinScope, visit);
++        } else if (node instanceof Parent parent && !(node instanceof JInvCalendar) &&
++                !(node instanceof Spinner) && !(node instanceof JInvXMLViewer) &&
++                !(node instanceof JInvTable) && !(node instanceof JInvTextField)) {
++            for (Node child : parent.getChildrenUnmodifiable()) {
++                visitLogicalNodes(child, withinScope, visit);
+             }
+         }
+     }
+@@ -708,9 +675,12 @@ public class Controls {
+      */
+     public static List<Control> getControlList( Parent parent, Predicate<Control> predicat ) {
+         List<Control> controlList = new ArrayList<>();
+-        helperGetListControlsInternal( controlList, parent, predicat == null ? c -> {
+-            return true;
+-        } : predicat );
++        visitLogicalNodes(parent, node -> true, node -> {
++            if (node instanceof Control control && !(control instanceof ButtonBar) &&
++                    (predicat == null || predicat.test(control))) {
++                controlList.add(control);
++            }
++        });
+         return controlList;
+     }
+ 
+@@ -736,9 +706,11 @@ public class Controls {
+     /** Excludes entire subtrees outside the supplied traversal scope. */
+     public static List<Node> getNodeList(Parent parent, Predicate<Node> predicat, Predicate<Node> withinScope) {
+         List<Node> controlList = new ArrayList<>();
+-        helperGetListNodeInternal( controlList, parent, predicat == null ? c -> {
+-            return true;
+-        } : predicat, withinScope );
++        visitLogicalNodes(parent, withinScope, node -> {
++            if (predicat == null || predicat.test(node)) {
++                controlList.add(node);
++            }
++        });
+         return controlList;
+     }
+ 
+diff --git a/src/test/probes/gui/ControlsTraversalSmoke.java b/src/test/probes/gui/ControlsTraversalSmoke.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..36e8869ad8066668ad77795223da8cd7aed8e8e2
+--- /dev/null
++++ b/src/test/probes/gui/ControlsTraversalSmoke.java
+@@ -0,0 +1,102 @@
++import javafx.application.Platform;
++import javafx.scene.Node;
++import javafx.scene.control.*;
++import javafx.scene.control.skin.TextFieldSkin;
++import javafx.scene.layout.VBox;
++import ru.inversion.fx.form.controls.Controls;
++import ru.inversion.fx.form.controls.JInvTextField;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.concurrent.FutureTask;
++import java.util.concurrent.TimeUnit;
++import java.util.concurrent.atomic.AtomicReference;
++import java.util.function.Predicate;
++
++public final class ControlsTraversalSmoke {
++    private static int assertions;
++
++    private static <T extends Node> T named(T node, String id) {
++        node.setId(id);
++        return node;
++    }
++
++    private static List<String> names(List<? extends Node> nodes) {
++        return nodes.stream().map(Node::getId).toList();
++    }
++
++    private static void check(String caseName, List<? extends Node> actual, Node... expected) {
++        if (!actual.equals(List.of(expected))) {
++            throw new AssertionError(caseName + " actual=" + names(actual) + " expected=" + names(List.of(expected)));
++        }
++        assertions++;
++        System.out.println(caseName + " " + names(actual));
++    }
++
++    private static void exercise() {
++        var field = named(new JInvTextField(), "editor");
++        field.setSkin(new TextFieldSkin(field));
++        var hidden = named(new Button(), "hidden");
++        var tabs = named(new TabPane(new Tab("first", field), new Tab("hidden", hidden), new Tab("empty")), "tabs");
++        var leaf = named(new Button(), "leaf");
++        var scroll = named(new ScrollPane(leaf), "scroll");
++        var empty = named(new ScrollPane(), "empty-scroll");
++        var split = named(new SplitPane(scroll, empty), "split");
++        var titled = named(new TitledPane("title", split), "titled");
++        var boundary = named(new VBox(titled), "nested-scope");
++        var bar = named(new ButtonBar(), "bar");
++        var root = named(new VBox(tabs, boundary, bar), "root");
++
++        check("default controls", Controls.getControlList(root, null), tabs, field, hidden, titled, split, scroll, leaf, empty);
++        check("default nodes", Controls.getNodeList(root, null), root, tabs, field, hidden, boundary, titled, split, scroll, leaf, empty, bar);
++        check("accepted control root", Controls.getControlList(field, null), field);
++        check("excluded control root", Controls.getControlList(bar, null));
++        check("node root admission", Controls.getNodeList(bar, null), bar);
++        check("null control root", Controls.getControlList(null, control -> { throw new AssertionError(); }));
++        check("null node root", Controls.getNodeList(null, node -> { throw new AssertionError(); }));
++
++        var events = new ArrayList<Node>();
++        Predicate<Node> scope = node -> { events.add(node); return node != boundary; };
++        Predicate<Node> select = node -> { events.add(node); return node != tabs; };
++        check("scoped nodes", Controls.getNodeList(root, select, scope), root, field, hidden, bar);
++        check("scope then selection trace", events, root, root, tabs, tabs, field, field, hidden, hidden, boundary, bar, bar);
++        events.clear();
++        check("control select", Controls.getControlList(root, control -> { events.add(control); return control == hidden; }), hidden);
++        check("control predicate trace", events, tabs, field, hidden, titled, split, scroll, leaf, empty);
++
++        var nestedRoot = named(new VBox(named(new Label(), "nested-leaf")), "nested-root");
++        var added = named(new Button(), "added");
++        var mutable = named(new VBox(), "mutable");
++        check("reentrant mutation before child dispatch", Controls.getNodeList(mutable, node -> {
++            if (node == mutable) {
++                check("reentrant result", Controls.getNodeList(nestedRoot, null), nestedRoot, nestedRoot.getChildren().getFirst());
++                mutable.getChildren().add(added);
++            }
++            return true;
++        }), mutable, added);
++    }
++
++    public static void main(String[] args) throws Exception {
++        var error = new AtomicReference<Throwable>();
++        var previous = Thread.getDefaultUncaughtExceptionHandler();
++        Thread.setDefaultUncaughtExceptionHandler((thread, failure) -> {
++            error.compareAndSet(null, failure);
++            failure.printStackTrace();
++        });
++        var task = new FutureTask<Void>(() -> {
++            exercise();
++            return null;
++        });
++        try {
++            Platform.startup(() -> Platform.runLater(task));
++            task.get(15, TimeUnit.SECONDS);
++            if (error.get() != null) {
++                throw new AssertionError(error.get());
++            }
++            System.out.println("BND-004A.1 PASS assertions=" + assertions);
++        } finally {
++            Platform.exit();
++            Thread.setDefaultUncaughtExceptionHandler(previous);
++        }
++    }
++}
+```
