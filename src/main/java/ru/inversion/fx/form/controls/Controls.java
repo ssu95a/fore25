@@ -32,6 +32,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.*;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
@@ -639,63 +640,29 @@ public class Controls {
         }
     }
 
-    private static void helperGetListControlsInternal( List<Control> controlList, Node n, Predicate<Control> predicat ) {
-        if ( n instanceof ButtonBar || n instanceof Pane ) {
-        } else if ( n instanceof Control && predicat.test( (Control) n ) ) {
-            controlList.add( (Control) n );
-        }
-        if ( n instanceof SplitPane ) {
-            SplitPane pane = (SplitPane) n;
-            for (Node item : pane.getItems()) {
-                helperGetListControlsInternal( controlList, item, predicat );
-            }
-        } else if ( n instanceof TabPane ) {
-            ( (TabPane) n ).getTabs().forEach( ( Tab t ) -> {
-                helperGetListControlsInternal( controlList, t.getContent(), predicat );
-            } );
-        } else if ( n instanceof ScrollPane ) {
-            helperGetListControlsInternal( controlList, ( (ScrollPane) n ).getContent(), predicat );
-        } else if ( n instanceof TitledPane ) {
-            helperGetListControlsInternal( controlList, ( (TitledPane) n ).getContent(), predicat );
-        } else if ( n instanceof Parent && !( n instanceof JInvCalendar ) &&
-                !( n instanceof Spinner ) &&
-                !( n instanceof JInvXMLViewer ) &&
-                !( n instanceof JInvTable ) &&
-                !( n instanceof JInvTextField ) ) {
-            for (Node child : ((Parent) n).getChildrenUnmodifiable()) {
-                helperGetListControlsInternal( controlList, child, predicat );
-            }
-        }
-    }
-
-    private static void helperGetListNodeInternal( List<Node> nodeList, Node n, Predicate<Node> predicat,
-                                                   Predicate<Node> withinScope ) {
-        if ( n == null || !withinScope.test(n) ) {
+    private static void visitLogicalNodes(Node node, Predicate<Node> withinScope, Consumer<Node> visit) {
+        if (node == null || !withinScope.test(node)) {
             return;
         }
-        if ( predicat.test( n ) ) {
-            nodeList.add( n );
-        }
-        if ( n instanceof SplitPane ) {
-            SplitPane pane = (SplitPane) n;
-            for (Node item : pane.getItems()) {
-                helperGetListNodeInternal( nodeList, item, predicat, withinScope );
+        visit.accept(node);
+
+        if (node instanceof SplitPane pane) {
+            for (Node child : pane.getItems()) {
+                visitLogicalNodes(child, withinScope, visit);
             }
-        } else if ( n instanceof TabPane ) {
-            ( (TabPane) n ).getTabs().forEach( ( Tab t ) -> {
-                helperGetListNodeInternal( nodeList, t.getContent(), predicat, withinScope );
-            } );
-        } else if ( n instanceof ScrollPane ) {
-            helperGetListNodeInternal( nodeList, ( (ScrollPane) n ).getContent(), predicat, withinScope );
-        } else if ( n instanceof TitledPane ) {
-            helperGetListNodeInternal( nodeList, ( (TitledPane) n ).getContent(), predicat, withinScope );
-        } else if ( n instanceof Parent && !( n instanceof JInvCalendar ) &&
-                !( n instanceof Spinner ) &&
-                !( n instanceof JInvXMLViewer ) &&
-                !( n instanceof JInvTable ) &&
-                !( n instanceof JInvTextField ) ) {
-            for (Node child : ((Parent) n).getChildrenUnmodifiable()) {
-                helperGetListNodeInternal( nodeList, child, predicat, withinScope );
+        } else if (node instanceof TabPane pane) {
+            for (Tab tab : pane.getTabs()) {
+                visitLogicalNodes(tab.getContent(), withinScope, visit);
+            }
+        } else if (node instanceof ScrollPane pane) {
+            visitLogicalNodes(pane.getContent(), withinScope, visit);
+        } else if (node instanceof TitledPane pane) {
+            visitLogicalNodes(pane.getContent(), withinScope, visit);
+        } else if (node instanceof Parent parent && !(node instanceof JInvCalendar) &&
+                !(node instanceof Spinner) && !(node instanceof JInvXMLViewer) &&
+                !(node instanceof JInvTable) && !(node instanceof JInvTextField)) {
+            for (Node child : parent.getChildrenUnmodifiable()) {
+                visitLogicalNodes(child, withinScope, visit);
             }
         }
     }
@@ -708,9 +675,12 @@ public class Controls {
      */
     public static List<Control> getControlList( Parent parent, Predicate<Control> predicat ) {
         List<Control> controlList = new ArrayList<>();
-        helperGetListControlsInternal( controlList, parent, predicat == null ? c -> {
-            return true;
-        } : predicat );
+        visitLogicalNodes(parent, node -> true, node -> {
+            if (node instanceof Control control && !(control instanceof ButtonBar) &&
+                    (predicat == null || predicat.test(control))) {
+                controlList.add(control);
+            }
+        });
         return controlList;
     }
 
@@ -736,9 +706,11 @@ public class Controls {
     /** Excludes entire subtrees outside the supplied traversal scope. */
     public static List<Node> getNodeList(Parent parent, Predicate<Node> predicat, Predicate<Node> withinScope) {
         List<Node> controlList = new ArrayList<>();
-        helperGetListNodeInternal( controlList, parent, predicat == null ? c -> {
-            return true;
-        } : predicat, withinScope );
+        visitLogicalNodes(parent, withinScope, node -> {
+            if (predicat == null || predicat.test(node)) {
+                controlList.add(node);
+            }
+        });
         return controlList;
     }
 
