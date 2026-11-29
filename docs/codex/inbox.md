@@ -5818,3 +5818,26 @@ Correct demonstrated research fixture mistakes autonomously and continue indepen
 No additional user confirmation is required for ordinary research corrections or successful intermediate stages.
 Continue until package completion or a genuine STOP condition.
 Publish actual execution results to outbox.
+
+
+## Decision BND-005 — exclusive managed attachment ownership (review of 05efc898)
+
+APPROVED by user: Binder is the exclusive owner of property-pair attachments that it establishes under its managed binding contract. This resolves the ownership-policy decision raised in Reply 05efc898. Resume the extended BND-005 -> BND-006A/B/C package under c0599e3f and research autonomy under 0009a7d. Exact baseline f7bfda64e79589311f3b6e81f48d730858510d2c, migration/java25-correctness.
+
+Contract:
+- For an enrolled Binder-managed property pair, Binder alone creates/removes its bidirectional link. The caller must supply a pair not already bound together externally and must not independently bind/unbind that same pair while Binder owns it. No public JavaFX ownership query is available or required. Document this precondition at the actual managed entry boundary. It is not a runtime guarantee that Binder can detect violations.
+- Repeat bind of the same managed attachment is idempotent; detach/rebind uses the exact captured property references and releases only acquired effects. Independent external bindings to different peers remain allowed and must not be detached by Binder. No global registry, private JavaFX APIs or general interception of external property operations.
+- Begin with explicitly controlled internal controller-managed routes with established owner/lifecycle, e.g. one eligible direct typed endpoint. Do not silently impose the new precondition on existing arbitrary legacy public Binder callers or assume their historical links are exclusive. Preserve existing public API/ABI and legacy behavior; migrate routes only when their ownership is established. No new public API without approval.
+- Binder owns registrations it actually creates, not every registration on a Control. ValidMan remains owner of validation/acceptance/calculation. Work out minimal symmetric removal of Binder-created validator/required/listener registrations using existing APIs or internal additive mechanisms, preserving independent application registrations and shared ValidMan listeners. Required ownership must not be conflated with control-wide removal. Do not turn this into a generic registration framework. Legacy public partial-install semantics remain unchanged unless a separate compatibility decision authorizes a change. For the new managed path, rollback acquired effects on failed installation and keep previous attachments where feasible; do not claim rollback of arbitrary user callback/peer side effects or detection of swallowed JavaFX listener exceptions.
+- Keep retained state minimal, scoped to actual attachments and existing form lifetime. Use ordinary JavaFX bindings and existing properties. No new per-control observable, no duplicate fieldName registry. Prefer useful incremental internal production changes over waiting for a universal lifecycle implementation. If a particular legacy route cannot be migrated safely, preserve it and proceed with independently safe authorized slices; report the boundary.
+
+Do not repeat the duplicate-pair characterization: observed multiplicity is sufficient to support the caller precondition. Preserve its original RED and later runner exit 1, neither is a production regression PASS. For new ownership tests, distinguish intentionally injected/expected diagnostic exceptions from unexpected failures by explicit scoped instrumentation rather than broad stderr waivers. Test managed repeat binding, exact detach, external different pairs, two editors one field, bound endpoints, partial registration, close/retirement, stale callbacks and projection semantics. Do not require detection or support of an externally duplicated identical pair under the new managed contract.
+
+Proceed with BND-005 compatible implementation, then BND-006A/B/C and design-only CTRL-201/FP-014 as already authorized. The user wants substantial autonomous progress, not another STOP merely because arbitrary external same-pair ownership cannot be proven; this case is now explicitly outside the managed contract. Independently safe work should continue if an individual route is deferred. Preserve strict production correctness/ABI/full regression gates, prior evidence, no Robot, no unauthorized legacy behavior changes. Separate local commits and Replies; no BND-005 or later push until final review. STOP for genuine remaining material decision or unexplained execution failure, or final package completion.
+
+EXECUTE NOW.
+Resume the approved implementation immediately.
+Do not stop after acknowledging or summarizing this decision.
+No additional user confirmation is required for the approved ownership contract, ordinary research corrections, or successful intermediate stages.
+Continue until package completion or a genuine STOP condition.
+Publish actual execution results to outbox.
