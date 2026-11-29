@@ -5553,3 +5553,19 @@ Do not stop after acknowledging or summarizing this message.
 No additional user confirmation is required within the approved scope.
 Continue until completion or an explicit STOP condition.
 Publish actual execution results to outbox.
+
+
+## Decision FP-012 / FP-013 continuation (review of 3d625a6e)
+
+APPROVED by user. FP-011 supported-route gate accepted as characterized (15 assertions, clean exits); do not repeat FP-011. Its conversion policy, benchmark limitations and unsupported raw unidirectional route remain as documented.
+
+Resume FP-012 immediately under 512368e. Preserve the original RED evidence and hashes. The reported failure is scenario-local validator contamination: a B validator from the nested-context scenario remained registered during independent bean application setup. Use fresh model/owner/validator instances for independent scenarios, keeping the nested scenario's assertions intact; no weakening assertions, suppressing failures or production changes. Complete FP-012, including previously unreached partial setter failure and simulated DAO failure/snapshot rollback cases, and remaining original acceptance/context/save-guard checks. Distinguish simulation from production source evidence and actual transaction outcomes. Keep evidence in a new external directory; verify exact clean production baseline 93b34f54a2851541677e7c724c3194dadaa1e0b3 and dependencies, raw streams, child/runner exits, markers and bounded runs.
+
+After clean FP-012 gate, execute FP-013 in full under 512368e: nested automatic and manual calculators, explicit cycle detection, finite convergence, failure propagation, partial accepted state/save guard and recovery. Use isolated scenarios from the outset. Preserve ValidMan ownership, validator rejection before acceptance/calculation, no extra engine or production code. Expected research counterexamples are evidence, actual fixture/runtime failures remain STOP. Separate Reply per task; propose minimal API and future vertical slice, do not implement. STOP after FP-013 or actual blocker. No new Binder redesign work in this package.
+
+EXECUTE NOW.
+Start executing the approved task immediately.
+Do not stop after acknowledging or summarizing this message.
+No additional user confirmation is required within the approved scope.
+Continue until completion or an explicit STOP condition.
+Publish actual execution results to outbox.
