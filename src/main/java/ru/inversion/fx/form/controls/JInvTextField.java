@@ -62,7 +62,13 @@ import static ru.inversion.fx.form.controls.JInvTableColumn.COLUMN_SHOW_IN_FILTE
  * @author antonovdi
  * @author sulimoff
  */
-public class JInvTextField extends TextField implements ITextFieldBase, IStateControl {
+public class JInvTextField extends TextField implements ITextFieldBase, IStateControl, IBindableControl {
+
+    @Override
+    public Property<?> bindingProperty() {
+        return textProperty();
+    }
+
 
     public static final String CONTROL_CASE_SENSITIVE_MODE = "ru.inversion.control.case_sensitive_mode";
     final private SimpleBooleanProperty validateFromLOV = new SimpleBooleanProperty(this, "validateFromLOV", true);

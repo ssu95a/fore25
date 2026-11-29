@@ -18,6 +18,12 @@ import javafx.beans.value.ObservableValue;
  */
 public class JInvCheckBoxString extends JInvCheckBox {
 
+    @Override
+    public javafx.beans.property.Property<?> bindingProperty() {
+        return valueProperty();
+    }
+
+
     public final StringProperty propertyValueChecked = new SimpleStringProperty();
     public final StringProperty propertyValueUnchecked = new SimpleStringProperty();
     public final ObjectProperty<OtherValuesEnum> propertyOtherValues = new SimpleObjectProperty<>();

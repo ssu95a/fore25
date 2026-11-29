@@ -36,7 +36,13 @@ import static ru.inversion.fx.form.controls.renderer.ContentTypeManager.MASK_DAT
  *
  * @author antonovdi
  */
-public class JInvCalendar extends DatePicker implements IJInvControl, IStateControl, IValidatableControl, IFilterControl, IContextMenuAppendable {
+public class JInvCalendar extends DatePicker implements IJInvControl, IStateControl, IValidatableControl, IFilterControl, IContextMenuAppendable, IBindableControl {
+
+    @Override
+    public Property<?> bindingProperty() {
+        return valueProperty();
+    }
+
 
     // private static final Logger logger = getLogger( MethodHandles.lookup().lookupClass() );
 

@@ -30,6 +30,12 @@ import ru.inversion.utils.scheck.JInvStringWorkerValidationException;
  */
 public class JInvCalendarTime extends JInvCalendar {
 
+    @Override
+    public javafx.beans.property.Property<?> bindingProperty() {
+        return dateTimeValueProperty();
+    }
+
+
     // Основное свойство LocalDateTime
     private ObjectProperty<LocalDateTime> dateTimeValue = new SimpleObjectProperty<>(LocalDateTime.now());
     private final DateConverter simpleDateConverter = new DateConverter();

@@ -20,7 +20,13 @@ import static ru.inversion.fx.form.controls.Controls.*;
  *
  * @author ssu @
  */
-public class JInvPasswordField extends PasswordField implements IJInvControl, IValidatableControl {
+public class JInvPasswordField extends PasswordField implements IJInvControl, IValidatableControl, IBindableControl {
+
+    @Override
+    public javafx.beans.property.Property<?> bindingProperty() {
+        return textProperty();
+    }
+
 
     private final RequiredState requiredState = new RequiredState(this);
     private StringProperty textLabelProperty = new SimpleStringProperty("");

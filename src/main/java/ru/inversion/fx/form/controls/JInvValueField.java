@@ -16,6 +16,12 @@ import ru.inversion.utils.converter.TypeConverter;
  */
 public abstract class JInvValueField<T> extends JInvTextField  {
 
+    @Override
+    public Property<?> bindingProperty() {
+        return valueProperty();
+    }
+
+
 
     /**
      *

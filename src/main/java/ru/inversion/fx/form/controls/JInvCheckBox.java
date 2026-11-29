@@ -29,7 +29,13 @@ import static ru.inversion.fx.form.controls.JInvTableColumn.COLUMN_SHOW_IN_FILTE
  *
  * @author ssu @
  */
-public class JInvCheckBox extends CheckBox implements IJInvControl, IValidatableByChangeValueControl, IFilterControl {
+public class JInvCheckBox extends CheckBox implements IJInvControl, IValidatableByChangeValueControl, IFilterControl, IBindableControl {
+
+    @Override
+    public javafx.beans.property.Property<?> bindingProperty() {
+        return selectedProperty();
+    }
+
 
     private static final EventHandler<KeyEvent> READ_ONLY_KEY_FILTER = event -> {
         var box = (JInvCheckBox) event.getSource();
