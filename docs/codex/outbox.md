@@ -7526,3 +7526,14 @@ index 0000000000000000000000000000000000000000..36e8869ad8066668ad77795223da8cd7
 +    }
 +}
 ```
+
+
+## Reply BND-004A.1 publication
+
+**PUBLISHED.** Reviewed f7bfda64e79589311f3b6e81f48d730858510d2c, sole parent 48d4f0e5d46137e0959e6484c901c33e4c2e9b0b. Verified clean checkout, live parent, patch SHA-256 583BC9493DA69BCC6D15785535FC38FA3E9DBFE9BA7A28BF49DB7D99D1B3BBF6 and clean diff --check. Published exact candidate by ordinary fast-forward, verified live SHA. No test rerun for this publication.
+
+## Reply BND-005
+
+**PARTIAL / STOP at first unexpected fixture result.** Clean baseline f7bfda64e79589311f3b6e81f48d730858510d2c verified local/live. No Binder changes or later stage commenced. The bounded javafx.base Ownership probe passed the initial model-to-editor projection check; its next assertion expected one unbind after a duplicate bind of the identical pair to remove propagation. The assertion failed. The fixture logs no actual state for that assertion, so this result rejects the assumed state and cannot establish exact link count, direction of remaining propagation, or ownership. Child PID 18616 exit 1 (0x00000001), runner PID 15104 exit 1, no timeout or PASS, 23:58:35.671 to 23:58:36.013 +03. No retry. Further cases, including foreign different pair, bound endpoint and listener failure, were not reached. Exact command: powershell.exe -NoProfile -ExecutionPolicy Bypass -File target/bnd-005-ownership/Run.ps1 Ownership. Raw source, streams, status and hashes in target/bnd-005-ownership.
+
+Source findings: Binder invokes the initial property link before descriptor/validation registration; plain text uses TFSCnv and may generate LOV before connectValidMan. Ordinary DatePicker additionally adds an anonymous invalidation listener. connectValidMan adds a required-state listener plus descriptor validators, while ValidMan registers control change and focus listeners and tracks required state at control level. Existing controller initialization consumes Binder.bind and does not hand it a per-registration token. A JavaFX pair alone supplies no public ownership query, and tracking the pair locally does not grant ownership of foreign links or validation registrations. Proposed next isolated experiment after release: snapshot actual values in both directions at each bind/unbind step, use one-before/two-after controls, and diagnose duplicate effects before asserting a lifecycle. For production, identify a proven exclusive owner or explicit owned-registration boundary first; defer public route switching until owned rollback/detach and existing projection semantics can be demonstrated. No compatibility decision or general lifecycle claim. BND-006 and the extended later stages remain stopped at this gate.
