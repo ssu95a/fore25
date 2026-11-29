@@ -7229,3 +7229,14 @@ index 0000000000000000000000000000000000000000..4a2c62dba8e667df880763d2f54f085d
 +    }
 +}
 ```
+
+
+## Reply BND-004 publication
+
+**PUBLISHED.** Exact candidate 48d4f0e5d46137e0959e6484c901c33e4c2e9b0b, sole parent 93b34f54a2851541677e7c724c3194dadaa1e0b3. Clean local migration/java25-correctness, live parent verified before ordinary fast-forward, live candidate confirmed after push and rechecked at BND-004A completion. Reviewed patch SHA-256 5CFEE858BDC5DDE63F9D3A61579856665892B3ADE84C0C7AFDE4815B0D1E9793 and diff --check verified. No rerun or extra commit.
+
+## Reply BND-004A
+
+**PARTIAL / STOP.** Exact clean local and live baseline 48d4f0e5d46137e0959e6484c901c33e4c2e9b0b. External report D:/Java/Projects/fore-research/codex-bnd004a/BND-004A.md, SHA-256 48D2F0B830B19BDCE1CA0BC6D7D95AA3ABBA9DB9D7AE09EF112C5719BDA7F6AB, with source/artifact manifest and raw evidence. Four actual control assertions passed: normalized empty text, retained typed value plus invalid raw editor text, String checkbox value vs Boolean editor string, and ChoiceBox null facade rejection. The next assertion incorrectly assumed JInvListView lacked a Controls.getValue route. It implements ICustomValueControl and reaches getCustomValue; this corrects the earlier inventory ambiguity. Fixture failure, no production defect inferred, no rerun. Child PID 7004 exit 1 (0x00000001), runner PID 5968 exit 1, no timeout or marker, 22:42:18.026–22:42:20.414 +03. No Stage/Robot. Command powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<evidence>/Run.ps1" FacadeCheck.
+
+Source evidence: preserve custom value priority, specialized/null conversions, raw editor vs typed/display/key roles and legacy TFSCnv. No value facade delegation to bindingProperty. Keep traversal preorder, logical hidden/empty containers, subtree scope and selection admission; duplicate IJInvControl names throw, prompt-name metadata still rejects, and non-Node collection is separate. First proposed slice is sharing only private logical-child dispatch with baseline/candidate visitation and scope gates, no new allocations by design. Subsequently consider guarded stock metadata reads, preserving custom dispatch and absent/null distinctions. Disable/enable sets target flags and filters by control type and leaves a bound Button visibility alone. Restoration and foreign property behavior are separate policy. Installed Tooltip has per-instance setShowDelay and static BEHAVIOR used by old private timer reflection; candidate replacement is behavior-changing and requires review. Remaining runtime cases and external consumers UNKNOWN. No implementation or later tasks activated.
