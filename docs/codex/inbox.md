@@ -5683,3 +5683,30 @@ Do not stop after acknowledging or summarizing this message.
 No additional user confirmation is required within the approved scope.
 Continue until completion or an explicit STOP condition.
 Publish actual execution results to outbox.
+
+
+## Decision BND-004A.1 diagnostic — isolate ForeActionInvocation timeout
+
+APPROVED by user after Reply 5470c3c. Production remote remains exactly 48d4f0e5d46137e0959e6484c901c33e4c2e9b0b. Preserve the existing dirty candidate worktree and uncommitted Controls.java + ControlsTraversalSmoke.java changes exactly; do not reset, stash, clean, amend or otherwise alter them. No production edits, commits or pushes.
+
+Investigate ONLY historical full-gate row 03 ForeActionInvocation, baseline vs candidate. Do not rerun the full 80-mode matrix, frozen group, capability group, or other rows.
+
+1. Inspect the exact row-03 launcher, timeout/termination/monitoring code, prior run-03 raw stdout/stderr, status, termination log and process tree evidence. Establish whether the configured 90-second deadline was actually enforced by the runner or whether the ~20-minute elapsed interval reflects outer/tool-host monitoring failure. Distinguish child, runner and tool-host lifecycles. Check for surviving descendants from the prior timed-out run; do not kill unrelated processes.
+2. Fresh independent desktop/focus-capable preflight. If it fails, STOP without running the test. Preserve exact JDK/JavaFX/native dependency hashes and desktop/session identity evidence.
+3. Run row 03 exactly once against clean baseline 48d4f0e5 and exactly once against the exact current candidate working-tree snapshot. Use isolated workspaces or another safe method that preserves the dirty candidate and avoids shared target/classes contamination. If using worktrees, construct candidate from baseline plus a verified snapshot including BOTH tracked diff and untracked ControlsTraversalSmoke.java; do not omit untracked files. Verify source hashes for each snapshot. Keep order and all non-source dependencies identical. Do not alter production checkout.
+4. Each run gets an independent hard 90-second deadline, reliable child/runner process-tree cleanup and natural/forced exit reporting. Capture timestamps, child/runner PIDs, native and outer exit codes, timeout flag, markers, raw stdout/stderr, process tree, JavaFX startup/shutdown and async exceptions. No sleeps as a correctness workaround; monitoring may poll with bounded intervals. Preserve every artifact and SHA-256 manifest.
+5. Interpret evidence conservatively:
+   - both pass: timeout not reproduced; root cause of prior run remains UNKNOWN (tool-host monitoring is only a hypothesis unless independently proven);
+   - both fail similarly: baseline/environment/harness issue is supported, not a Controls regression;
+   - baseline passes, candidate fails: candidate-associated regression is suspected; STOP and report exact divergence;
+   - baseline fails, candidate passes: prior issue appears non-deterministic or candidate-sensitive, but do not infer a fix;
+   - any new unexpected runtime/listener/native failure: preserve and STOP, no retry-to-green.
+   If a run hits its own 90-second timeout, capture forced termination and do not repeat that configuration.
+6. No code modifications. Publish a concise diagnostic Reply with conclusion, exact commands, evidence directory and hashes, process/exit details, and residual UNKNOWN. Preserve previous RED. STOP after this isolated diagnostic; do not resume BND-004A.1 full gate, create a production commit, or activate further tasks without architect review.
+
+EXECUTE NOW.
+Start executing the approved diagnostic immediately.
+Do not stop after acknowledging or summarizing this message.
+No additional user confirmation is required within the approved scope.
+Continue until completion or an explicit STOP condition.
+Publish actual execution results to outbox.
