@@ -1,6 +1,8 @@
 package ru.inversion.fx.form;
 import javafx.beans.Observable;
 import javafx.beans.property.ObjectProperty;
+import javafx.beans.property.Property;
+import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
 import javafx.scene.Node;
 import javafx.scene.control.CheckBox;
@@ -56,13 +58,40 @@ public class Binder {
     /** */
     public static void bind( IFXEntity fxEntity, List<? extends Node> controlList, AbstractBaseController ctrl) throws Exception {
 
+        bind(fxEntity, controlList, ctrl, null);
+    }
+
+    static void bind(IFXEntity fxEntity, List<? extends Node> controlList, AbstractBaseController ctrl,
+                     ManagedBindings managed) throws Exception {
+        if (managed != null) {
+            if (managed.retired) {
+                throw new IllegalStateException("Managed binding owner is retired");
+            }
+            if (managed.installing) {
+                throw new IllegalStateException("Reentrant managed binding");
+            }
+            managed.installing = true;
+        }
+        try {
+            bindControls(fxEntity, controlList, ctrl, managed);
+        } finally {
+            if (managed != null) {
+                managed.installing = false;
+            }
+        }
+    }
+
+    private static void bindControls(IFXEntity fxEntity, List<? extends Node> controlList,
+                                     AbstractBaseController ctrl, ManagedBindings managed) throws Exception {
         final List<Exception> listException = new ArrayList<>();
 
         if( !U.containsNull( controlList, fxEntity ) )
         {
             controlList.stream().filter((t) -> (t != null)).forEach((t) -> {
                 try {
-                    bindControl( ctrl, fxEntity, t );
+                    if (managed == null || !managed.bind(ctrl, fxEntity, t)) {
+                        bindControl(ctrl, fxEntity, t);
+                    }
                 } catch (Exception ex) {
                     listException.add(ex);
                 }
@@ -76,6 +105,189 @@ public class Binder {
         }
     }
 
+    /** Form-scoped storage for opted-in direct links. */
+    static final class ManagedBindings {
+        private final Map<Control, DirectLink> links = new IdentityHashMap<>();
+
+        /**
+         * The form affirms that no other caller attaches or detaches the same property pair.
+         */
+        private boolean installing;
+        private boolean retired;
+
+        boolean bind(AbstractBaseController<?> controller, IFXEntity<?> entity, Node node) {
+            if (!(node instanceof JInvValueField<?> field)) {
+                return false;
+            }
+            DirectLink previous = links.get(field);
+            if (field.getLOV() != null ||
+                    S.isNotNullOrEmpty(field.getLovClassName())) {
+                if (previous != null) {
+                    throw new IllegalStateException("Managed binding cannot switch to a LOV route");
+                }
+                return false;
+            }
+            String name = Controls.getFieldNameFromControl(field);
+            if (S.isNullOrEmpty(name)) {
+                if (previous != null) {
+                    links.remove(field);
+                    previous.detach();
+                    return true;
+                }
+                return false;
+            }
+            Property<?> model = entity.getProperty(name);
+            IEntityProperty descriptor = entity.getPropertyDescriptor(name);
+            if (descriptor == null || descriptor.getAnnotation(CheckPattern.class) != null ||
+                    descriptor.getAnnotation(CheckPatterns.class) != null) {
+                if (previous != null) {
+                    throw new IllegalStateException("Managed binding cannot switch to a legacy route");
+                }
+                return false;
+            }
+            Property<?> endpoint = field.bindingProperty();
+            if (endpoint != field.valueProperty()) {
+                if (previous != null) {
+                    throw new IllegalStateException("Managed endpoint changed to an unsupported property");
+                }
+                return false;
+            }
+            if (previous != null && previous.endpoint == endpoint && previous.model == model &&
+                    previous.descriptor == descriptor) {
+                return true;
+            }
+            if (endpoint == model || endpoint.isBound() || model.isBound()) {
+                throw new IllegalStateException("Managed binding requires distinct writable endpoints");
+            }
+
+            List<Validator> validators = new ArrayList<>(getInternalValidatorsFromControl(field));
+            if (descriptor.getLength() > 0) {
+                validators.add(new LengthValidator(descriptor.getLength()));
+            }
+            DirectLink next = new DirectLink(field, endpoint, model, descriptor, controller.getValidMan(), validators);
+            if (previous != null) {
+                previous.detach();
+                links.remove(field);
+            }
+            try {
+                next.attach();
+                if (retired) {
+                    next.detach();
+                    throw new IllegalStateException("Managed binding owner retired during installation");
+                }
+                links.put(field, next);
+            } catch (RuntimeException | Error failure) {
+                if (previous != null && !retired) {
+                    try {
+                        previous.attach();
+                        links.put(field, previous);
+                    } catch (RuntimeException | Error restoreFailure) {
+                        failure.addSuppressed(restoreFailure);
+                    }
+                }
+                throw failure;
+            }
+            return true;
+        }
+
+        void close() {
+            retired = true;
+            RuntimeException failure = null;
+            for (Iterator<DirectLink> iterator = links.values().iterator(); iterator.hasNext();) {
+                DirectLink link = iterator.next();
+                iterator.remove();
+                try {
+                    link.detach();
+                } catch (RuntimeException ex) {
+                    if (failure == null) {
+                        failure = ex;
+                    } else {
+                        failure.addSuppressed(ex);
+                    }
+                }
+            }
+            if (failure != null) {
+                throw failure;
+            }
+        }
+    }
+
+    private static final class DirectLink {
+        private final JInvValueField<?> field;
+        private final Property<?> endpoint;
+        private final Property<?> model;
+        private final IEntityProperty descriptor;
+        private final ValidMan manager;
+        private final List<Validator> validators;
+        private ObjectProperty<RequiredStateEnum> requiredState;
+        private ChangeListener<RequiredStateEnum> requiredListener;
+        private Runnable releaseValidators;
+        private boolean linked;
+
+        DirectLink(JInvValueField<?> field, Property<?> endpoint, Property<?> model, IEntityProperty descriptor,
+                   ValidMan manager, List<Validator> validators) {
+            this.field = field;
+            this.endpoint = endpoint;
+            this.model = model;
+            this.descriptor = descriptor;
+            this.manager = manager;
+            this.validators = validators;
+        }
+
+        @SuppressWarnings({"rawtypes", "unchecked"})
+        void attach() {
+            try {
+                ((Property) endpoint).bindBidirectional(model);
+                linked = true;
+                if (manager != null) {
+                    requiredState = field.requiredStateProperty();
+                    updateRequired(requiredState.get());
+                    requiredListener = (observable, previous, state) -> updateRequired(state);
+                    requiredState.addListener(requiredListener);
+                    releaseValidators = manager.registerBinderValidators(field, validators);
+                }
+            } catch (RuntimeException | Error failure) {
+                try {
+                    detach();
+                } catch (RuntimeException | Error cleanupFailure) {
+                    failure.addSuppressed(cleanupFailure);
+                }
+                throw failure;
+            }
+        }
+
+        private void updateRequired(RequiredStateEnum state) {
+            manager.setBinderRequired(field, state == RequiredStateEnum.REQUIRED ||
+                    (state == RequiredStateEnum.MODEL && descriptor.isRequired()));
+        }
+
+        @SuppressWarnings({"rawtypes", "unchecked"})
+        void detach() {
+            try {
+                if (requiredState != null) {
+                    if (requiredListener != null) {
+                        requiredState.removeListener(requiredListener);
+                    }
+                    requiredListener = null;
+                    requiredState = null;
+                    manager.setBinderRequired(field, false);
+                }
+            } finally {
+                try {
+                    if (releaseValidators != null) {
+                        Runnable release = releaseValidators;
+                        releaseValidators = null;
+                        release.run();
+                    }
+                } finally {
+                    if (linked) {
+                        linked = false;
+                        ((Property) endpoint).unbindBidirectional(model);
+                    }
+                }
+            }
+        }
+    }
     /** */
     private static <P> void bindControl( AbstractBaseController<P> formController, IFXEntity<P> fxEntity, Node node )
             throws Exception

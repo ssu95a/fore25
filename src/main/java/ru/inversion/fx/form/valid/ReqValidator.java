@@ -41,6 +41,31 @@ public class ReqValidator {
 
     //Хитрая сортировка контролов по позиции на форме
     private final Set<Control> controls = new HashSet<>();
+    private Set<Control> binderControls;
+
+    boolean setBinderRequired(Control control, boolean required) {
+        if (required) {
+            if (binderControls == null) {
+                binderControls = new HashSet<>();
+            }
+            binderControls.add(control);
+            return false;
+        }
+        return binderControls != null && binderControls.remove(control) && !controls.contains(control);
+    }
+
+    boolean isBinderRequired(Control control) {
+        return binderControls != null && binderControls.contains(control);
+    }
+
+    private Set<Control> allControls() {
+        if (binderControls == null || binderControls.isEmpty()) {
+            return controls;
+        }
+        Set<Control> union = new HashSet<>(controls);
+        union.addAll(binderControls);
+        return union;
+    }
 
     /** */
     private static int findTabIndexForNode( Node node )
@@ -74,7 +99,7 @@ public class ReqValidator {
     /** Добавляет кастомную логику проверки, не заполненного поля */
     public boolean setCustomValidator( Control c, Function<Control, Boolean> vldtr )
     {
-        if( c == null || !controls.contains(c) )
+        if( c == null || !controls.contains(c) && !isBinderRequired(c) )
             return false;
 
         if( vldtr == null )
@@ -119,7 +144,7 @@ public class ReqValidator {
     void markControls() {
         ValidViewDecorator decorator = ValidViewDecorator.INSTANCE();
         if (decorator != null) {
-            controls.stream().filter( c -> !c.isDisable() ).forEach( c -> {
+            allControls().stream().filter( c -> !c.isDisable() ).forEach( c -> {
                 try {
                     decorator.markAndTrack(c, MarkType.REQUIRED );
                 } catch (Throwable ex) {
@@ -152,7 +177,7 @@ public class ReqValidator {
 
         boolean ok = true;
 
-        List<Control> sortedControls = new ArrayList<>( this.controls );
+        List<Control> sortedControls = new ArrayList<>(allControls());
         sortedControls.sort( comparator );
 
         for( Control c : sortedControls ) {

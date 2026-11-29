@@ -192,9 +192,38 @@ public class ValidMan implements Serializable {
     /** Снятие признака обязательности с компонентов */
     public void removeRequiredControl(Control... controls) {
         reqValidator.removeControls(controls);
-        decorator.unmarkAndUntrack(MarkType.REQUIRED, controls);
+        for (Control control : controls) {
+            if (!reqValidator.isBinderRequired(control)) {
+                decorator.unmarkAndUntrack(MarkType.REQUIRED, control);
+            }
+        }
     }
 
+    /** Internal Binder contribution, independent of legacy application Required membership. */
+    public void setBinderRequired(Control control, boolean required) {
+        if (reqValidator.setBinderRequired(control, required)) {
+            decorator.unmarkAndUntrack(MarkType.REQUIRED, control);
+        }
+    }
+
+    /** Registers Binder-owned entries and returns a release for those exact entries. */
+    public Runnable registerBinderValidators(Control control, List<Validator> validators) {
+        List<Pair<Control, Validator>> registrations = new ArrayList<>(validators.size());
+        validators.forEach(validator -> registrations.add(new Pair<>(control, validator)));
+        Runnable release = () -> cvList.removeIf(entry ->
+                registrations.stream().anyMatch(owned -> owned == entry));
+        try {
+            cvList.addAll(registrations);
+            return release;
+        } catch (RuntimeException | Error failure) {
+            try {
+                release.run();
+            } catch (RuntimeException | Error cleanupFailure) {
+                failure.addSuppressed(cleanupFailure);
+            }
+            throw failure;
+        }
+    }
     /** Если фактический обладатель фокуса и проверяемый контрол совпадают - проверять не нужно. */
     private boolean isFocusOwner( final Control control )
     {

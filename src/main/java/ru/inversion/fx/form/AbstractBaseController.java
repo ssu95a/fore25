@@ -1538,6 +1538,16 @@ public class AbstractBaseController<T> implements Initializable, IFormStateListe
     }
 
     /** Возвращает фильтр для компонентов, для включения/исключения из байндинга */
+    private Binder.ManagedBindings managedBindings;
+
+    /**
+     * Opts into managed direct links. The form must exclusively delegate attachment
+     * and removal of each enrolled property pair to Binder.
+     */
+    protected boolean isManagedBindingEnabled() {
+        return false;
+    }
+
     protected Predicate<Control> getBindingFilter() {
         return (c)->true;
     }
@@ -1562,7 +1572,14 @@ public class AbstractBaseController<T> implements Initializable, IFormStateListe
         {
             List<Control> controlList = Controls.getControlList( getContentPane(), getBindingFilter() );
 
-            Binder.bind( fxEnt, controlList, this );
+            if (isManagedBindingEnabled()) {
+                if (managedBindings == null) {
+                    managedBindings = new Binder.ManagedBindings();
+                }
+                Binder.bind(fxEnt, controlList, this, managedBindings);
+            } else {
+                Binder.bind(fxEnt, controlList, this);
+            }
 
             boolean isReadOnlyForm = getFormMode() != VM_INS && getFormMode() != VM_EDIT && getFormMode() != VM_NONE;
 
@@ -2056,6 +2073,14 @@ public class AbstractBaseController<T> implements Initializable, IFormStateListe
    /**
      */
     private void onCloseResources() {
+        if (managedBindings != null) {
+            Binder.ManagedBindings attachments = managedBindings;
+            try {
+                attachments.close();
+            } catch (RuntimeException ex) {
+                logger.error("Cannot retire managed bindings", ex);
+            }
+        }
         if ( parentviewContext == null || parentviewContext.getStage() == null ){
             new ProgressTaskExecutor<Void, Void>()
                 .allowCancel( false )
