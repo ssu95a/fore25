@@ -5710,3 +5710,21 @@ Do not stop after acknowledging or summarizing this message.
 No additional user confirmation is required within the approved scope.
 Continue until completion or an explicit STOP condition.
 Publish actual execution results to outbox.
+
+
+## Decision BND-004A.1 — final gate authorization (review of 1de46a0b)
+
+APPROVED by user. Isolated row-03 diagnostic accepted: baseline and candidate each passed once with natural child/runner exits 0/0, no timeout, elapsed 6432/5813 ms. Original full-gate timeout remains RED evidence; root cause UNKNOWN, not waived or proven host-related. No traversal regression demonstrated by those isolated runs.
+
+Resume BND-004A.1 final gate at exact published parent 48d4f0e5d46137e0959e6484c901c33e4c2e9b0b, migration/java25-correctness. Verify exact preserved tracked Controls.java delta and untracked ControlsTraversalSmoke.java hashes against diagnostic and prior evidence; no other source changes. Verify candidate artifacts correspond to the exact working tree; rebuild offline if needed without blanket clean or frozen consumer recompilation. Do not change the reviewed candidate scope or assertions.
+
+Run fresh independent desktop/focus preflight, then one fresh complete established 80-mode GUI matrix from row 01 (not a stitched result), followed by separately preflighted frozen consumers and external frozen WAIT gate. Retain previously successful focused traversal A/B and IBindableControl gates if exact unchanged source/artifact identity is established; otherwise rerun only required focused checks. Use reliable independent monotonic deadlines and process-tree accounting, specifically guarding the prior runner/tool-host monitoring failure mode. Preserve raw streams, timestamps, child/runner PIDs, natural/forced exits, timeout flags, markers, artifact/source hashes and original RED. Compare historical TextAreaSkin diagnostics with baseline, no new unexplained exceptions. STOP on fresh timeout, unexpected failures or evidence mismatch; no retry-to-green, assertion weakening, broad exception waiver, or silent substitution of gates.
+
+Only after all required gates are GREEN, create one local commit containing exactly Controls.java and ControlsTraversalSmoke.java. Verify parent, clean status, diff --check, exact commit and complete patch hash. Publish Reply BND-004A.1 final gate with results, evidence paths, exact candidate SHA and complete diff including probe. No production push before separate architect review and explicit publication approval. No subsequent tasks, no edits to other repositories. STOP for review.
+
+EXECUTE NOW.
+Start executing the approved task immediately.
+Do not stop after acknowledging or summarizing this message.
+No additional user confirmation is required within the approved scope.
+Continue until completion or an explicit STOP condition.
+Publish actual execution results to outbox.
