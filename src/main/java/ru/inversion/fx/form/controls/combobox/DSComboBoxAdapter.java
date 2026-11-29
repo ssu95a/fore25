@@ -40,9 +40,13 @@ public class DSComboBoxAdapter<T, P> extends ObservableListBase<T> implements Ob
         this.comboBox.getSelectionModel().selectedIndexProperty().addListener(new ChangeListener<Number>() {
             @Override
             public void changed(ObservableValue<? extends Number> observable, Number oldValue, Number newValue) {
+                boolean previous = insideInSetCurrentRow;
                 insideInSetCurrentRow = true;
-                dataSet.setCurrentRowNum(newValue.intValue());
-                insideInSetCurrentRow = false;
+                try {
+                    dataSet.setCurrentRowNum(newValue.intValue());
+                } finally {
+                    insideInSetCurrentRow = previous;
+                }
             }
         });
 
