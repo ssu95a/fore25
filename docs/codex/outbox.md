@@ -106,3 +106,23 @@ Evidence under `target/bnd-006c-fresh`, including raw streams, PIDs, statuses, c
 - external.csv: 559EA91575198BB70356D2867A23E5829D1E0A933E7018D4FA8077E94D3203E0
 
 Historic binary identity remains UNKNOWN. The isolated BND-005 retirement shutdown remains deferred (13 assertions and PASS marker, prior forced child -1, runner 1, timeout). No diagnostic rerun. Managed mapped routes, adapter replacement/detach and legacy ListView cutover remain deferred. Cumulative patch stays at `target/bnd-006c-lifecycle/cumulative-local.patch` for authorized review. STOP awaiting architect review and explicit production publication approval.
+
+## Reply BND-006D — offline corrections verified / STOP before shown tests
+
+Verified remote production `f7bfda64e79589311f3b6e81f48d730858510d2c`, clean starting HEAD `ec78f3a715f22db1f593e893e1db1319052c05f4`, exact chain through 022115b / 4eefafe / 11ffca3, and prior manifests. The five-file candidate is local and uncommitted. No production push.
+
+- R01 RED: real legacy value propagation survived traversal removal while the accidentally enrolled managed validator disappeared. The test switched a typed editor's binding endpoint eligibility. Corrected Binder records its own legacy pair on opted-in fallback after pair installation, including before later setup can fail. The pair stays on its legacy route for the lifetime of the control. Six assertions passed, including repeated bind, rejection of managed-to-LOV and no residual link after removing the rejected managed attachment.
+- R02 RED: focus marker persisted after detach and the reused control delivered zero change callbacks to the new manager. Corrected ValidMan releases the exact Binder-acquired focus/value listeners when the last legitimate owner goes away. Seven offline assertions passed, including one new-manager callback, no stale change callback, both validator release orders and retained calculator execution. Pre-existing legacy/application listener installations remain outside Binder ownership. Actual shown focus-loss verification is pending.
+- R03 RED: transitioning to REQUIRED in VM_EDIT left the required style absent. Corrected Required decoration tracks editability independently of VALIDATABLE and follows last Required membership. Thirteen assertions passed, including VM_NONE / VM_EDIT / VM_INS, optional and required MODEL, mixed ownership, editability and reattach.
+
+Fresh offline compile/test-compile, six public/protected ABI comparisons and diff check passed. All three red counterexamples exited 1 naturally. Corrected findings and the existing managed lifecycle probe (6/7/13/17 assertions), plus capability/traversal/adapter (46/13/2), passed with child/runner 0/0 and no timeouts. First fixture attempt preserved; R02 required an explicit control-supplied Binder validator for a real registration.
+
+Changed files: `Binder.java`, `ValidMan.java`, `ReqValidator.java`, `ValidViewDecorator.java`, `ManagedBinderSmoke.java`. Footprint: one flag on opted-in legacy fallback controls, lazy entries only for Binder-installed validation listeners, one scoped editability listener only during Binder-managed Required decoration when supported. No new state on ordinary legacy controls.
+
+Evidence: `target/bnd-006d`, including `red-verified`, `green`, dedicated raw streams/status files, preserved BND-006C build directories and 1,313 verified earlier entries.
+- Candidate artifact manifest SHA-256 `51DDB4805C2FC724405AC61D468A239A10F6947E7DD3EB8BD245A81E7018225C` (1,313 entries).
+- Candidate source manifest SHA-256 `3A6E3D2794256BD42641EBA03E97D1B64FC96B05DF4176BFC139F46C5FEB1154`.
+- Incremental patch SHA-256 `C90286CABF348A45874DFD97E1D69DDF6CABB66A62D48672807935D03B4F6B1E`.
+- Cumulative patch SHA-256 `E0547D1E654E2EA0F13380D0D058027E9B154278ABE8ABBE710EC4A1FE07294D`.
+
+STOP at the shown gate because desktop release for this task has not been confirmed. No new shown preflight, focus-loss probe, 80-mode matrix, frozen/WAIT or BND-006D commit. Prior narrow retirement shutdown deferral and deferred managed routes remain in effect. Retain the candidate and continue with fresh preflight once desktop release is confirmed.
