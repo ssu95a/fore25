@@ -232,3 +232,20 @@ Do not stop after acknowledging or summarizing.
 No additional confirmation is required within the approved scope.
 Continue until completion or a genuine STOP condition.
 Publish actual execution results to outbox.
+
+
+## Decision CTX-001 — Codex context maintenance (service task only)
+
+User requests an assessment of your own context and safe cleanup of unnecessary cache while the architect reviews BND-006D. This does not release the Binder publication STOP. No GUI input required.
+
+- Assess actual context health, remaining capacity if exposed by your runtime, any compaction/truncation warnings, and risk of losing task state. If exact metrics are unavailable, say UNKNOWN; do not invent percentages or claim to clear model-side prompt/KV caches you cannot control.
+- Preserve a compact operational resume point (read current checkpoint.md and protocol.md; do not reload archived mailbox or duplicate prior evidence). Include exact local candidate e218b92d7cd56316635c6d2c06cd75e859ccd0f7, published base f7bfda64e79589311f3b6e81f48d730858510d2c, five unpublished commits, final gate outcome, retirement shutdown deferral, evidence and patch references, and STOP awaiting independent review. Use supported context compaction if available and safe; otherwise prepare a concise handoff and recommend a new session if necessary. Do not autonomously terminate the current session or delete conversation history.
+- Release only disposable working-context clutter or demonstrably redundant temporary scratch/cache data created by you, if the environment supports it and removal cannot affect reproducibility. No broad cache purge, no deletion of unknown files or shared caches. Do not touch the production checkout, Git objects/history, Maven/Nexus/JDK/IDE caches, target outputs, frozen consumers, manifests, incremental/cumulative patches, raw logs, research fixtures, historical RED evidence or dependencies. In particular preserve target/bnd-006d and target/act-016-fixture intact. If safe cleanup cannot be established, leave data untouched and report why.
+- Read-only check of local HEAD/status and production remote before/after any maintenance. Compact Reply: context status, what was actually compacted/cleaned (or unsupported/UNKNOWN), retained resume point, verified candidate state and whether a new session is recommended. No giant dumps, no new builds/tests, no production commits/push, no BND changes. STOP after this service task; await architect review decision.
+
+EXECUTE NOW.
+Start executing the approved task immediately.
+Do not stop after acknowledging or summarizing.
+No additional confirmation is required within the approved scope.
+Continue until completion or a genuine STOP condition.
+Publish actual execution results to outbox.

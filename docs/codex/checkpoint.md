@@ -10,7 +10,7 @@ VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN 
 - Historical archived snapshot: e676cb0ee656b5b30b99f2e4282e9d9682e6bd49.
 - Active package: BND-005 / BND-006A/B/C/D.
 - Status: FUNCTIONAL GATES PASSED / RETIREMENT SHUTDOWN DEFERRED (REPORTED); STOP awaiting BND-006D independent source review and explicit publication approval.
-- Codex writer turn relinquished; GUI input no longer required for completed gate.
+- CTX-001 service task authorized: assess context and safely compact/release disposable clutter only; Codex writer turn for this service Reply. Binder remains STOP pending source review. No GUI input required.
 
 ## Candidate (REPORTED; current local tree not independently inspected)
 - 11ffca3ae780d1e1f17665daa8a4b757fbe28ff0 BND-005, parent production SHA above.
@@ -40,4 +40,5 @@ VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN 
 - CTRL-201 and FP-014 design-only; FP-015 later; FP-010 cancelled. Action Phase III closed.
 
 ## Next action
+CTX-001: report actual context health and supported safe cleanup, preserve candidate/evidence and compact resume point; no new tests or production work. Then STOP.
 Review exact BND-006D incremental patch, resolve any material findings, then explicit publication approval if acceptable. No new tests or production changes authorized. Preserve all prior evidence and frozen fixtures. Verify exact remote ancestry/SHA after approved publication. See [protocol](protocol.md) and [historical index](archive/index.md).
