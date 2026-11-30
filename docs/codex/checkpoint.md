@@ -1,6 +1,6 @@
 # Fore25 operational checkpoint
 
-Updated 2026-11-30 after fresh cumulative gate Reply. Architect owns this reviewed snapshot.
+Updated 2026-11-30 after independent cumulative source patch review. Architect owns this reviewed snapshot.
 VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN = not independently established.
 
 ## Production and mailbox
@@ -9,8 +9,8 @@ VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN 
 - Mailbox branch: agent/codex-mailbox; last reviewed Reply commit eb95d89babe67acb499bb900cd382b2ff7fa2bec.
 - Historical archived snapshot: e676cb0ee656b5b30b99f2e4282e9d9682e6bd49.
 - Active package: BND-005 / BND-006A/B/C.
-- Status: FUNCTIONAL GATES PASSED / RETIREMENT SHUTDOWN DEFERRED (REPORTED); STOP awaiting independent cumulative diff review and explicit publication approval.
-- Codex writer turn relinquished by final STOP. GUI input no longer required for this gate.
+- Status: FUNCTIONAL GATES PASSED / RETIREMENT SHUTDOWN DEFERRED (REPORTED); ARCHITECT REVIEW CHANGES REQUIRED; STOP, no production push.
+- Codex writer turn relinquished by final STOP. GUI input no longer required for completed gate. No corrective execution authorization yet.
 
 ## Candidate (REPORTED, not independently inspected)
 - 11ffca3ae780d1e1f17665daa8a4b757fbe28ff0 BND-005, parent production SHA above.
@@ -31,9 +31,12 @@ VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN 
 - [Narrow retirement deferral](https://github.com/ssu95a/fore25/blob/e676cb0ee656b5b30b99f2e4282e9d9682e6bd49/docs/codex/inbox.md#L5870-L5886): 13 assertions/PASS, forced child -1, runner 1, timeout; root cause UNKNOWN. No diagnostic rerun.
 
 ## Blockers and deferred scope
-- Full cumulative source diff not independently accessible/reviewed. Obtain ordinary authorized user-provided exact base-to-candidate diff; respect prior automatic export refusal. Verify candidate identity against reported chain and tested source; review before publication approval.
+- User supplied cumulative-local.patch, SHA-256 af97d3b091df2a09dbecdc579a688f970e1d35a2286f7538efe1402f41a6ba05 (independently computed). All seven file diffs inspected, five production base blob SHAs independently matched remote f7bfda64. Exact local candidate/compiled artifact identity remains reported, not independently established.
+- BND-R01 P1: legacy-to-managed transition may acquire an already legacy-bound pair (e.g. cleared LOV); subsequent exact managed detach can leave legacy propagation. Static finding; characterize and prevent unsafe promotion.
+- BND-R02 P1: final Binder validator removal leaves ValidMan focus listener and CONTROL_FOCUS_LISTENER marker; cross-form reuse can retain old owner and block new owner. Legacy mechanism now relevant to managed lifecycle. Characterize and release only acquired effects without disrupting independent validator/calculator ownership or legacy ABI.
+- BND-R03 P2: managed dynamic Required adds membership without prior VM_INS/VM_EDIT marking; shared Required/Validatable tracking preservation needs characterization. Static finding, no runtime confirmation yet.
 - Deferred: managed mapped attachments, adapter replacement/detach and external IDataSet duplication, legacy ListView cutover, isolated retirement shutdown / future ThreadPoolManager research.
 - CTRL-201 and FP-014 design-only; FP-015 later; FP-010 cancelled. Action Phase III closed.
 
 ## Next action
-Independent review of exact cumulative patch, then explicit publication approval if acceptable. No new GUI tests or source changes authorized. Preserve previous failures and frozen evidence. After approved publication verify exact remote ancestry/SHA. See [protocol](protocol.md) and [historical index](archive/index.md).
+Propose scoped BND-006D correction of BND-R01/R02/R03 with focused regressions and fresh full cumulative gate; awaiting user approval. Preserve existing four local commits and all evidence. No new GUI tests or source changes authorized. Preserve previous failures and frozen evidence. After approved publication verify exact remote ancestry/SHA. See [protocol](protocol.md) and [historical index](archive/index.md).
