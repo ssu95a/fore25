@@ -249,3 +249,25 @@ Do not stop after acknowledging or summarizing.
 No additional confirmation is required within the approved scope.
 Continue until completion or a genuine STOP condition.
 Publish actual execution results to outbox.
+
+
+## Decision BND-006E — residual R03 focused verification and conditional correction
+
+APPROVED by user. Narrow continuation of BND-006D independent review, not a new decorator redesign. R01 and scoped R02 accepted, footprint accepted. Only remaining R03 static hypothesis requires verification.
+
+1. Start from exact clean local migration/java25-correctness HEAD e218b92d7cd56316635c6d2c06cd75e859ccd0f7 (BND-006D), parent ec78f3a715f22db1f593e893e1db1319052c05f4, existing five unpublished commits in checkpoint, live published base f7bfda64e79589311f3b6e81f48d730858510d2c. Check chain, local status and retained source/artifact/evidence identity. Preserve all prior evidence and frozen fixtures. No push, pull/reset/rebase/stash/blanket clean or dependency changes.
+
+2. Observation-first focused probe with actual opted-in Binder/ValidMan/ReqValidator/ValidViewDecorator. Residual hypothesis: application Required is registered and decorated by markControls() BEFORE Binder acquires its own Required contribution; both contributions are subsequently removed; removeBinderRequiredMark() may leave legacy PROPERTY_MARK_TRACKING_TYPE at REQUIRED, so editable false -> true might resurrect Required decoration after last owner is gone. Check both release orders, actual Required membership and CSS/label tracking before/after each transition, with and without independent VALIDATABLE registration as appropriate. Confirm remaining legitimate Required/VALIDATABLE behavior while an owner remains. Observe actual behavior, not only private marker state. Use minimal offline harness if feasible, no physical input. Distinguish legacy-only behavior from managed mixed-owner defect. Do not treat hypothesis as confirmed without evidence; preserve exact baseline probe/results.
+
+3. If falsified, report NO_CHANGE with actual observations and why the proposed sequence is safe. Do not change production merely to simplify implementation; no fresh broad suite required if previously tested source/artifact identity is unchanged. If a probe-only addition is useful, preserve it as research evidence rather than modifying the tested production candidate. If confirmed, narrowly correct the actual cause in managed/mixed tracking, preserving independent owners, legacy API/behavior, markControls semantics, editability and existing footprint constraints. No new universal registry or redesign. Research fixture correction autonomy applies; preserve previous REDs. Verify focused RED/ corrected GREEN, both release orders, independent VALIDATABLE and Required retention, and prior scoped ownership tests. STOP if a genuine new compatibility or ownership decision is necessary.
+
+4. If production is changed, rerun the complete cumulative gate against exact corrected candidate, including offline compile/test-compile, diff check, cumulative public/protected ABI, focused R01/R02/R03 and managed lifecycle/capability/traversal/adapter probes, actual shown R02 focus-loss, GUI 80/80, four original frozen consumers and external WAIT. Establish source/class/dependency hashes before and after, preserve frozen inputs and prior evidence, exact known diagnostic comparison and natural exits/PIDs/timeouts/raw streams, independent focused preflight per shown group. No blanket clean, frozen recompilation, Robot, forced focus, weakened assertions or retry-to-green. Desktop release for new shown tests has not been confirmed; execute safe offline work first and STOP at shown gate if release is not available. Prior isolated BND-005 retirement shutdown timeout remains narrowly deferred; no diagnostic rerun or changes to ThreadPoolManager. No other deferred routes, FP-014 or CTRL-201 work.
+
+5. If corrected candidate passes all gates, separate local BND-006E commit with sole parent e218b92d7cd56316635c6d2c06cd75e859ccd0f7; verify tested source identity and clean tree. Retain exact incremental and cumulative patch with hashes and evidence paths for authorized independent review; respect prior export refusal. Compact Reply stating reproduced/falsified, actual cause if confirmed, changes, gate outcomes, SHA/parent, residual risks and footprint delta. If no change, report exact unchanged HEAD and evidence. STOP awaiting architect review and explicit production publication approval. No production push under any outcome.
+
+EXECUTE NOW.
+Start executing the approved task immediately.
+Do not stop after acknowledging or summarizing.
+No additional confirmation is required within the approved scope.
+Continue until completion or a genuine STOP condition.
+Publish actual execution results to outbox.
