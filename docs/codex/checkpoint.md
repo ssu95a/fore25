@@ -1,16 +1,16 @@
 # Fore25 operational checkpoint
 
-Updated 2026-11-30 after BND-006D final cumulative gate Reply. Architect owns this reviewed snapshot.
+Updated 2026-11-30 after CTX-001 Reply and BND-006D incremental review. Architect owns this reviewed snapshot.
 VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN = not independently established.
 
 ## Production and mailbox
 - Repository: ssu95a/fore25; local Windows checkout D:\Java\Projects\fore25; remote origin.
 - Production branch: migration/java25-correctness; remote SHA VERIFIED f7bfda64e79589311f3b6e81f48d730858510d2c.
-- Mailbox branch: agent/codex-mailbox; last reviewed Reply commit dfac8968261d1376ce089d9e27181af4217e0a41.
+- Mailbox branch: agent/codex-mailbox; last reviewed Reply commit 71c8f7a53beaa6dd54ddb6cf8006959ec27b6240.
 - Historical archived snapshot: e676cb0ee656b5b30b99f2e4282e9d9682e6bd49.
 - Active package: BND-005 / BND-006A/B/C/D.
-- Status: FUNCTIONAL GATES PASSED / RETIREMENT SHUTDOWN DEFERRED (REPORTED); STOP awaiting BND-006D independent source review and explicit publication approval.
-- CTX-001 service task authorized: assess context and safely compact/release disposable clutter only; Codex writer turn for this service Reply. Binder remains STOP pending source review. No GUI input required.
+- Status: FUNCTIONAL GATES PASSED / RETIREMENT SHUTDOWN DEFERRED (REPORTED); STOP awaiting focused residual R03 verification and explicit publication approval.
+- CTX-001 complete; Codex relinquished writer turn. Context sufficient for service task, exact remaining tokens and compaction history UNKNOWN, no warnings surfaced. No supported compaction/cache-clear tool, no safe disposable files identified; no deletion or compaction performed. Resume point in latest Reply; new session not presently recommended by Codex.
 
 ## Candidate (REPORTED; current local tree not independently inspected)
 - 11ffca3ae780d1e1f17665daa8a4b757fbe28ff0 BND-005, parent production SHA above.
@@ -35,10 +35,9 @@ VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN 
 - [Narrow retirement deferral](https://github.com/ssu95a/fore25/blob/e676cb0ee656b5b30b99f2e4282e9d9682e6bd49/docs/codex/inbox.md#L5870-L5886): 13 assertions/PASS, forced child -1, runner 1, timeout; root cause UNKNOWN. No diagnostic rerun; not a new gate waiver.
 
 ## Blockers and deferred scope
-- R01/R02/R03 corrections reported passed; BND-006D independent source review pending. Request ordinary authorized user-provided exact incremental diff, verify SHA-256 and review against earlier inspected candidate. Respect prior export refusal.
+- BND-006D incremental source review: supplied patch SHA-256 matched reported hash; R01 accepted, R02 accepted in scoped coverage, footprint accepted. R03 residual static hypothesis: application Required marked by markControls(), then Binder Required added, both contributions removed; legacy PROPERTY_MARK_TRACKING_TYPE may remain after removeBinderRequiredMark(), allowing editable false/true to restore stale Required decoration. Existing tests do not establish this sequence. Runtime confirmation UNKNOWN. One focused probe proposed, no corrective work or publication authorized yet.
 - Deferred: managed mapped attachments, adapter replacement/detach and external IDataSet duplication, legacy ListView cutover, isolated retirement shutdown / future ThreadPoolManager research.
 - CTRL-201 and FP-014 design-only; FP-015 later; FP-010 cancelled. Action Phase III closed.
 
 ## Next action
-CTX-001: report actual context health and supported safe cleanup, preserve candidate/evidence and compact resume point; no new tests or production work. Then STOP.
-Review exact BND-006D incremental patch, resolve any material findings, then explicit publication approval if acceptable. No new tests or production changes authorized. Preserve all prior evidence and frozen fixtures. Verify exact remote ancestry/SHA after approved publication. See [protocol](protocol.md) and [historical index](archive/index.md).
+Await explicit authorization for one focused R03 residual probe on exact candidate; characterize actual decorator tracking and both-owner removal sequence, no broad redesign. If confirmed, narrowly correct under agreed scope and run relevant gates; if falsified, document evidence. Independent review and explicit publication approval required. No new tests or production changes authorized. Preserve all prior evidence and frozen fixtures. Verify exact remote ancestry/SHA after approved publication. See [protocol](protocol.md) and [historical index](archive/index.md).
