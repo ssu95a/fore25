@@ -1,0 +1,40 @@
+# Fore25 operational checkpoint
+
+MAIL-001 rotation baseline, 2026-11-30. Architect owns this reviewed snapshot.
+VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN = not independently established. Never infer local state from remote state.
+
+## Production and mailbox
+- Repository: ssu95a/fore25; local Windows checkout D:\Java\Projects\fore25; remote origin.
+- Production branch: migration/java25-correctness
+- Production remote SHA (VERIFIED before rotation): f7bfda64e79589311f3b6e81f48d730858510d2c
+- Mailbox branch: agent/codex-mailbox
+- Last reviewed mailbox SHA / archived snapshot: e676cb0ee656b5b30b99f2e4282e9d9682e6bd49
+- This checkpoint's containing commit is the rotation; resolve its actual SHA from Git, not a self-reference.
+- Active package: BND-005 / BND-006A/B/C; active task BND-006C.
+- Status: PARTIAL / STOP (frozen desktop preflight); MAIL-001 infrastructure only.
+- Codex stopped/waiting: confirmed by user before rotation; not an independent process inspection.
+
+## Candidate (REPORTED, current local tree UNKNOWN)
+- 11ffca3ae780d1e1f17665daa8a4b757fbe28ff0 BND-005, parent production SHA above.
+- 4eefafe042a06d5f48a4fd251cbf8eb0eb441f5a BND-006A, parent BND-005.
+- 022115bbdb79529b4d0b9c16058b0058b76d87c2 BND-006B, parent BND-006A; last reported local HEAD.
+- Uncommitted BND-006C: Binder.java, ManagedBinderSmoke.java.
+- No production push authorized. Do not pull/reset/stash/clean/rebase or replace this work.
+
+## Decisions and reported checks
+- [Active Binder decisions](inbox.md): original scope, extension, research autonomy, exclusive managed ownership, explicit controller opt-in and registration ownership, narrow retirement deferral.
+- Latest approved Binder decision: [defer isolated retirement shutdown only](https://github.com/ssu95a/fore25/blob/e676cb0ee656b5b30b99f2e4282e9d9682e6bd49/docs/codex/inbox.md#L5870-L5886).
+- Latest Binder reply: [cumulative STOP](https://github.com/ssu95a/fore25/blob/e676cb0ee656b5b30b99f2e4282e9d9682e6bd49/docs/codex/outbox.md#L7606-L7617).
+- Offline compile, diff check, cumulative ABI, managed direct 17, capability 46, traversal 13, adapter recovery 2, GUI 80/80 reported passed; known exact two TextAreaSkin NPEs.
+- Frozen preflight shown=true focused=false; child/runner 0/0, semantic FAIL, overall exit 1. Frozen four and external WAIT not run on cumulative candidate.
+- Prior retirement fixture 13 assertions/PASS but forced child exit -1, timeout; diagnosis UNKNOWN, narrow user-approved deferral only.
+
+## Blockers and deferred scope
+- Fresh focus-capable desktop and unchanged exact candidate identity required for remaining frozen four and external WAIT.
+- Full cumulative diff not independently accessible/reviewed. Previous automatic export refusal must be respected; obtain authorized user-provided review material if needed.
+- Evidence REPORTED: target/bnd-006c-lifecycle/{gate.status,evidence-sha256.csv,working-local.patch,cumulative-local.patch,next-package.md}, raw streams, preflights and test/ABI results. Earlier evidence: target/bnd-005-managed, target/bnd-006a-selection, target/bnd-006b-dataset. Exact available hashes and paths in outbox; contents not independently verified.
+- Deferred: managed mapped attachments, adapter replacement/detach and external IDataSet duplication, legacy ListView cutover, isolated retirement shutdown / future ThreadPoolManager research.
+- CTRL-201 and FP-014 design-only; no new production scope. FP-015 later. FP-010 cancelled. Action Phase III closed.
+
+## Next action
+Keep BND-006C STOP. Only a fresh explicit continuation decision can resume it. Confirm desktop readiness and candidate/source/dependency identity, run remaining cumulative gates without rerunning unrelated/deferred work if identity is unchanged. Preserve prior RED. Local commit only if authorized gates pass. Final architect review of exact cumulative diff, explicit publication approval, then verify production ancestry/remote. See [protocol](protocol.md), [historical index](archive/index.md).
