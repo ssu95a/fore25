@@ -126,3 +126,24 @@ Evidence: `target/bnd-006d`, including `red-verified`, `green`, dedicated raw st
 - Cumulative patch SHA-256 `E0547D1E654E2EA0F13380D0D058027E9B154278ABE8ABBE710EC4A1FE07294D`.
 
 STOP at the shown gate because desktop release for this task has not been confirmed. No new shown preflight, focus-loss probe, 80-mode matrix, frozen/WAIT or BND-006D commit. Prior narrow retirement shutdown deferral and deferred managed routes remain in effect. Retain the candidate and continue with fresh preflight once desktop release is confirmed.
+
+## Reply BND-006D — cumulative gates passed, retirement shutdown deferred
+
+Local commit `e218b92d7cd56316635c6d2c06cd75e859ccd0f7`, sole parent `ec78f3a715f22db1f593e893e1db1319052c05f4`. Committed blobs match the tested normalized sources and the tree is clean. Files: Binder.java, ReqValidator.java, ValidMan.java, ValidViewDecorator.java, ManagedBinderSmoke.java. Production remains at `f7bfda64e79589311f3b6e81f48d730858510d2c`; no production push.
+
+R01 verified (6 assertions): opted-in fallback keeps its legacy pair; rejected managed-to-LOV switch preserves the managed link and detaches cleanly thereafter.
+R02 verified (7 offline plus 2 shown assertions): former Binder-owned marker and change callback released, independent validator/calculator ownership preserved, and real focus loss in the new form delivered one validation with expected changed/validated flags. Shown runner 12032 / JVM 17704, natural 0/0, no timeout. Pre-existing legacy/application listener installations remain outside Binder ownership.
+R03 verified (13 assertions): mode-appropriate dynamic Required, descriptor and editability transitions, mixed contributions, reattachment and VALIDATABLE tracking.
+
+Reused exact offline compile/test-compile, six unchanged ABI surfaces, focused 6/7/13/17 and capability/traversal/adapter 46/13/2. All four fresh independent shown preflights confirmed focus. GUI 80/80, four original frozen consumers and external WAIT passed with child/runner 0/0 and no timeouts. Two known TextAreaSkin diagnostics matched the retained payload. Frozen load hashes matched prior logs. External WAIT runner 1624 / JVM 10836, natural 0/0.
+
+Evidence `target/bnd-006d`, including raw streams, PIDs, statuses, classpaths, and `completion-verification.txt`. Post-gate verified 1,313 candidate outputs/dependency entries, 368 frozen/external inputs, 12 managed probe artifacts and eight source entries. Historical source rows for Binder and ManagedBinderSmoke verified at parent HEAD. SHA-256:
+- `artifacts.sha256.csv`: 51DDB4805C2FC724405AC61D468A239A10F6947E7DD3EB8BD245A81E7018225C
+- `source.sha256.csv`: 3A6E3D2794256BD42641EBA03E97D1B64FC96B05DF4176BFC139F46C5FEB1154
+- `incremental-local.patch`: C90286CABF348A45874DFD97E1D69DDF6CABB66A62D48672807935D03B4F6B1E
+- `cumulative-local.patch`: E0547D1E654E2EA0F13380D0D058027E9B154278ABE8ABBE710EC4A1FE07294D
+- `matrix.csv`: 1F912C76954F4DED6E4DCB2DCA8451512B16EF76C6CFA1BA20E9164620BFD8C1
+- `direct.csv`: B77302055C722617F3FB1E5CFC6E26E2E86A932A0D6690E3772A9CFB82B1EB80
+- `external.csv`: D9427DB9F8C594334A52A4F7DB647D8F1F3673156DBDCE5A1F60E6F3C975DC4A
+
+Original isolated retirement shutdown timeout remains deferred (13 assertions, forced child -1, runner 1); no diagnostic rerun. Managed mapped routes, adapter replacement/detach and legacy ListView cutover remain deferred. Exact patches retained locally for authorized independent review. STOP awaiting architect review and explicit production publication approval.
