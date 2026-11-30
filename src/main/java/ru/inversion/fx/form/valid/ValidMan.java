@@ -198,7 +198,9 @@ public class ValidMan implements Serializable {
         reqValidator.removeControls(controls);
         for (Control control : controls) {
             if (!reqValidator.isBinderRequired(control)) {
-                if (!decorator.removeBinderRequiredMark(control)) {
+                if (decorator.hasBinderRequiredMark(control)) {
+                    decorator.removeBinderRequiredMark(control, isControlInValidation(control));
+                } else {
                     decorator.unmarkAndUntrack(MarkType.REQUIRED, control);
                 }
             }
@@ -208,7 +210,9 @@ public class ValidMan implements Serializable {
     /** Internal Binder contribution, independent of legacy application Required membership. */
     public void setBinderRequired(Control control, boolean required) {
         if (reqValidator.setBinderRequired(control, required)) {
-            decorator.removeBinderRequiredMark(control);
+            if (decorator.hasBinderRequiredMark(control)) {
+                decorator.removeBinderRequiredMark(control, isControlInValidation(control));
+            }
         } else if (required && controller != null &&
                 (controller.getFormMode() == VM_INS || controller.getFormMode() == VM_EDIT)) {
             decorator.markBinderRequired(control);

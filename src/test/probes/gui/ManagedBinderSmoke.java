@@ -66,6 +66,9 @@ public final class ManagedBinderSmoke {
         }
         @Override public ViewPrefAppService getViewPrefService() { return new ViewPrefAppService() {
             @Override public boolean isShowValidatable() { return true; }
+            @Override public ru.inversion.fx.form.valid.ValidViewDecorator.LabelStyleEnum getStyleValidLabels() {
+                return ru.inversion.fx.form.valid.ValidViewDecorator.LabelStyleEnum.BOLD;
+            }
             @Override public JInvFrameMode getFrameMode() { return JInvFrameMode.SDI; }
             @Override public void refreshViewSettingsRoot(Parent root) {}
         }; }
@@ -259,6 +262,72 @@ public final class ManagedBinderSmoke {
         form.bind();
         form.first.setRequiredState(RequiredStateEnum.MODEL);
         check(form.first.getStyleClass().contains("required"), "R03 required MODEL adds mark");
+    }
+
+    private static boolean requiredMember(ValidMan manager, JInvIntegerField editor) {
+        String key = ru.inversion.fx.form.valid.ReqValidator.CUSTOM_CONTROL_VALIDATOR;
+        manager.setCustomReqValidator(editor, control -> true);
+        boolean member = editor.getProperties().containsKey(key);
+        if (member) {
+            manager.setCustomReqValidator(editor, null);
+        }
+        return member;
+    }
+
+    private static void verifyPriorRequiredMark() throws Exception {
+        int failures = 0;
+        for (boolean hasValidator : new boolean[]{false, true}) {
+            for (boolean applicationFirst : new boolean[]{false, true}) {
+                var form = new Form();
+                var editor = form.first;
+                var label = new javafx.scene.control.Label("Value");
+                editor.setLabel(label);
+                var manager = form.getValidMan();
+                Validator<Object> validator = value -> null;
+                if (hasValidator) {
+                    manager.getValidators(editor).add(validator);
+                }
+                manager.addRequiredControl(editor);
+                manager.markControls();
+                String requiredLabelStyle = label.getStyle();
+                check(requiredMember(manager, editor) && editor.getStyleClass().contains("required")
+                        && !requiredLabelStyle.isEmpty(), "R03E application Required marked before binding");
+                form.mode = AbstractBaseController.FormModeEnum.VM_EDIT;
+                editor.setRequiredState(RequiredStateEnum.REQUIRED);
+                form.bind();
+                if (applicationFirst) {
+                    manager.removeRequiredControl(editor);
+                } else {
+                    editor.setRequiredState(RequiredStateEnum.NOT_REQUIRED);
+                }
+                editor.setEditable(false);
+                check(!editor.getStyleClass().contains("required") && label.getStyle().isEmpty(),
+                        "R03E remaining owner's mark hides in read-only state");
+                editor.setEditable(true);
+                check(requiredMember(manager, editor) && editor.getStyleClass().contains("required")
+                        && requiredLabelStyle.equals(label.getStyle()), "R03E remaining owner restores Required");
+                if (applicationFirst) {
+                    editor.setRequiredState(RequiredStateEnum.NOT_REQUIRED);
+                } else {
+                    manager.removeRequiredControl(editor);
+                }
+                check(!requiredMember(manager, editor) && !editor.getStyleClass().contains("required")
+                        && label.getStyle().isEmpty(), "R03E last owner removes membership and current mark");
+                editor.setEditable(false);
+                boolean validatableHidden = !editor.getStyleClass().contains("validatable");
+                editor.setEditable(true);
+                boolean staleRequired = editor.getStyleClass().contains("required") || !label.getStyle().isEmpty();
+                boolean validatable = editor.getStyleClass().contains("validatable");
+                if (staleRequired || !validatableHidden || validatable != hasValidator) {
+                    failures++;
+                }
+                System.out.printf("R03E appFirst=%s validator=%s staleRequired=%s validatableHidden=%s validatable=%s%n",
+                        applicationFirst, hasValidator, staleRequired, validatableHidden, validatable);
+                check(manager.getValidators(editor).contains(validator) == hasValidator,
+                        "R03E independent validator registration preserved");
+            }
+        }
+        check(failures == 0, "R03E all four cases preserve correct decoration after last owner");
     }
 
     private static void verifyFocusReuse() throws Exception {
@@ -504,6 +573,7 @@ public final class ManagedBinderSmoke {
                     case "r01" -> verifyLegacyRoute();
                     case "r02" -> verifyManagerReuse();
                     case "r03" -> verifyDynamicRequired();
+                    case "r03e" -> verifyPriorRequiredMark();
                     default -> throw new IllegalArgumentException(args[0]);
                 }
             } else {

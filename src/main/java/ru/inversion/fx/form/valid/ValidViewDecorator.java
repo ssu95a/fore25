@@ -170,13 +170,20 @@ public class ValidViewDecorator {
         return control.getProperties().containsKey(BINDER_REQUIRED_MARK);
     }
 
-    boolean removeBinderRequiredMark(Control control) {
+    void removeBinderRequiredMark(Control control, boolean validatable) {
         Runnable release = (Runnable) control.getProperties().remove(BINDER_REQUIRED_MARK);
-        if (release == null) {
-            return false;
+        if (release != null) {
+            if (getMarkTrackingType(control) == MarkType.REQUIRED) {
+                // A legacy Required mark can predate the Binder overlay. Reuse its
+                // editable listener for the surviving validator, if any.
+                control.getProperties().put(PROPERTY_MARK_TRACKING_TYPE,
+                        validatable ? MarkType.VALIDATABLE : MarkType.NONE);
+                if (validatable) {
+                    onEditableChanged(control, Controls.isEditable(control));
+                }
+            }
+            release.run();
         }
-        release.run();
-        return true;
     }
 
     private void markControl(Control c, MarkType type) {
