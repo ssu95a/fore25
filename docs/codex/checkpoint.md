@@ -1,6 +1,6 @@
 # Fore25 operational checkpoint
 
-Updated after BND-006D offline correction report, 2026-11-30. Architect owns this reviewed snapshot.
+Updated for BND-006D desktop continuation authorization, 2026-11-30. Architect owns this reviewed snapshot.
 VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN = not independently established.
 
 ## Production and mailbox
@@ -9,8 +9,8 @@ VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN 
 - Mailbox branch: agent/codex-mailbox; last reviewed Reply commit d940f227b8ded6ff434aa1a859d99c7f3a9700f4; preceding architect review c9dc886e7c317f3fb7245d30b0a5a992cd903067.
 - Historical archived snapshot: e676cb0ee656b5b30b99f2e4282e9d9682e6bd49.
 - Active package: BND-005 / BND-006A/B/C/D; active task BND-006D.
-- Status: BND-006D OFFLINE PASS / STOP BEFORE SHOWN TESTS (REPORTED). No production push.
-- Codex relinquished writer turn at STOP; desktop release for shown gates not confirmed.
+- Status: BND-006D remaining shown gates AUTHORIZED; last execution OFFLINE PASS / STOP BEFORE SHOWN TESTS (REPORTED). No production push.
+- User confirmed desktop release; actual readiness UNKNOWN. Codex writer turn after publication.
 
 ## Candidate (REPORTED, not independently inspected)
 - 11ffca3ae780d1e1f17665daa8a4b757fbe28ff0 BND-005, parent production SHA above.
@@ -44,4 +44,4 @@ VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN 
 - CTRL-201 and FP-014 design-only; FP-015 later; FP-010 cancelled. Action Phase III closed.
 
 ## Next action
-Await user desktop release and explicit continuation. Verify unchanged BND-006D source/artifact identities, fresh independent preflight, actual focus-loss probe, GUI 80/80, frozen four and external WAIT; reuse completed offline gates only if identities match. No new scope. Preserve existing four local commits and all evidence. Separate local correction commit only after remaining gates succeed; independent review and explicit publication approval still required. Preserve previous failures and frozen evidence. After approved publication verify exact remote ancestry/SHA. See [protocol](protocol.md) and [historical index](archive/index.md).
+Execute approved desktop continuation on unchanged BND-006D candidate. Verify unchanged BND-006D source/artifact identities, fresh independent preflight, actual focus-loss probe, GUI 80/80, frozen four and external WAIT; reuse completed offline gates only if identities match. No new scope. Preserve existing four local commits and all evidence. Separate local correction commit only after remaining gates succeed; independent review and explicit publication approval still required. Preserve previous failures and frozen evidence. After approved publication verify exact remote ancestry/SHA. See [protocol](protocol.md) and [historical index](archive/index.md).

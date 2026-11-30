@@ -216,3 +216,19 @@ Do not stop after acknowledging or summarizing.
 No additional confirmation is required within the approved scope.
 Continue until completion or a genuine STOP condition.
 Publish actual execution results to outbox.
+
+
+## Decision BND-006D — desktop release and remaining cumulative gates
+
+APPROVED by user: desktop keyboard/mouse released to Codex for BND-006D. Resume the STOP reported at d940f227b8ded6ff434aa1a859d99c7f3a9700f4. No change of scope or candidate; actual desktop readiness still requires a successful independent preflight.
+
+1. Verify live production f7bfda64e79589311f3b6e81f48d730858510d2c, local migration/java25-correctness HEAD ec78f3a715f22db1f593e893e1db1319052c05f4 and exact preceding chain. Expect precisely five dirty files: Binder.java, ValidMan.java, ReqValidator.java, ValidViewDecorator.java, ManagedBinderSmoke.java. Verify source, class outputs, resolved dependency JARs, original frozen/external inputs and prior evidence against retained manifests. Expected BND-006D SHA-256: artifact manifest 51DDB4805C2FC724405AC61D468A239A10F6947E7DD3EB8BD245A81E7018225C; source manifest 3A6E3D2794256BD42641EBA03E97D1B64FC96B05DF4176BFC139F46C5FEB1154; incremental patch C90286CABF348A45874DFD97E1D69DDF6CABB66A62D48672807935D03B4F6B1E; cumulative patch E0547D1E654E2EA0F13380D0D058027E9B154278ABE8ABBE710EC4A1FE07294D. Reuse completed offline gates only after exact identity verification. STOP on unexplained mismatch, unexpected tree or missing evidence; do not silently rebuild or edit candidate. Preserve all prior evidence and frozen fixtures.
+2. Run fresh independent shown desktop preflight, actual R02 shown focus-loss regression including old/new manager callback ownership, complete existing GUI 80/80, four original frozen consumers and external WAIT. Independent focused preflight per shown group and after session change. Preserve raw streams, exact classpaths/hashes, actual PIDs, native/outer exits, markers, timeouts, and exact known baseline diagnostic comparison. Verify artifact/source identity again after gates. No Robot, forced focus, retry-to-green, weakening assertions, frozen recompilation, blanket clean or new scope. STOP on genuine new failure.
+3. On success create the authorized separate local BND-006D commit with sole parent ec78f3a715f22db1f593e893e1db1319052c05f4. Verify committed blobs match tested sources and clean tree. Compact Reply with per-finding status, actual gate counts/exits, SHA/parent, evidence and exact incremental/cumulative patch locations and hashes, residual risks. Retain the patches for authorized independent review; respect prior export refusal. Prior narrow BND-005 retirement shutdown deferral remains unchanged; do not rerun its diagnostic. No production push, history rewrite, ForeProperty or other deferred work. STOP awaiting architect review and explicit production publication approval.
+
+EXECUTE NOW.
+Start executing the approved task immediately.
+Do not stop after acknowledging or summarizing.
+No additional confirmation is required within the approved scope.
+Continue until completion or a genuine STOP condition.
+Publish actual execution results to outbox.
