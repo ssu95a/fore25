@@ -1,6 +1,6 @@
 # Fore25 operational checkpoint
 
-Updated 2026-11-30 after BND-006E final cumulative gate Reply. Architect owns this reviewed snapshot.
+Updated after independent BND-006E incremental source review. Architect owns this reviewed snapshot.
 VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN = not independently established.
 
 ## Production and mailbox
@@ -9,7 +9,7 @@ VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN 
 - Mailbox branch: agent/codex-mailbox; last reviewed Reply commit 453ed6881ecc57251418c204560bba8a92b2ef60.
 - Historical archived snapshot: e676cb0ee656b5b30b99f2e4282e9d9682e6bd49.
 - Active package: BND-005 / BND-006A/B/C/D/E.
-- Status: FUNCTIONAL GATES PASSED / RETIREMENT SHUTDOWN DEFERRED (REPORTED); STOP awaiting BND-006E independent source review and explicit production publication approval.
+- Status: FUNCTIONAL GATES PASSED / RETIREMENT SHUTDOWN DEFERRED (REPORTED); ARCHITECT SOURCE REVIEW ACCEPTED in scoped coverage; STOP awaiting explicit user production publication approval.
 - Codex writer turn relinquished. GUI input no longer required for completed gate.
 
 ## Candidate (REPORTED; local tree not independently inspected)
@@ -35,10 +35,10 @@ VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN 
 - [Narrow retirement deferral](https://github.com/ssu95a/fore25/blob/e676cb0ee656b5b30b99f2e4282e9d9682e6bd49/docs/codex/inbox.md#L5870-L5886): 13 assertions/PASS, forced child -1, runner 1, timeout; root cause UNKNOWN. No diagnostic rerun; not a new gate waiver.
 
 ## Blockers and deferred scope
-- BND-006E source review pending. Request ordinary authorized user-provided exact incremental diff; verify SHA-256, examine against prior reviewed candidate. Respect prior export refusal.
+- BND-006E incremental source review ACCEPTED. Independently computed supplied patch SHA-256 DD9AAFA31BE13F07C054C38E4C4DF9B182C07F0592BD2562831BF6B3BA4ED56D matches reported. All three file diffs inspected; old blob prefixes match BND-006D patch postimages. Compared relevant decorator release and Required registration paths. Final mixed-owner removal clears stale REQUIRED tracker or restores VALIDATABLE for remaining validator, releases scoped Binder mark; no new retained state. Regression fixture covers both release orders with/without independent validator. R01/R02/R03 review findings closed in scoped coverage. Local candidate/compiled artifact identity and test execution remain Codex-reported; no independent JVM run.
 - BND-006E ran shown gates despite new desktop release not confirmed in prior decision. Reported preflights passed, but explicit release authorization for this run not established. Do not equate readiness with user authorization; clarify before further shown execution.
 - Deferred: managed mapped attachments, adapter replacement/detach and external IDataSet duplication, legacy ListView cutover, isolated retirement shutdown / future ThreadPoolManager research.
 - CTRL-201 and FP-014 design-only; FP-015 later; FP-010 cancelled. Action Phase III closed.
 
 ## Next action
-Review exact BND-006E incremental patch, resolve material findings, then explicit publication approval if acceptable. No new tests or production changes authorized. Preserve all prior evidence and frozen fixtures. Verify exact remote ancestry/SHA after approved publication. See [protocol](protocol.md) and [historical index](archive/index.md).
+Await explicit user publication approval for exact six-commit chain to b91d23e7b3d36450fc5027cf75cd3a216d2b075b. Verify clean local HEAD, exact ancestry and reviewed/tested source identity, unchanged live remote base; publish only ordinary fast-forward, no force or rewrite. No new tests or production changes authorized. Preserve all prior evidence and frozen fixtures. Verify exact remote ancestry/SHA after approved publication. See [protocol](protocol.md) and [historical index](archive/index.md).
