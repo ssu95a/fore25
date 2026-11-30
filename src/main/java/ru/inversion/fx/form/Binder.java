@@ -93,7 +93,7 @@ public class Binder {
             controlList.stream().filter((t) -> (t != null)).forEach((t) -> {
                 try {
                     if (managed == null || !managed.bind(ctrl, fxEntity, t)) {
-                        bindControl(ctrl, fxEntity, t);
+                        bindControl(ctrl, fxEntity, t, managed != null);
                     }
                 } catch (Exception ex) {
                     listException.add(ex);
@@ -110,6 +110,7 @@ public class Binder {
 
     /** Form-scoped storage for opted-in direct links. */
     static final class ManagedBindings {
+        private static final Object LEGACY_VALUE_LINK = new Object();
         private final Map<Control, DirectLink> links = new IdentityHashMap<>();
 
         /**
@@ -120,6 +121,9 @@ public class Binder {
 
         boolean bind(AbstractBaseController<?> controller, IFXEntity<?> entity, Node node) {
             if (!(node instanceof JInvValueField<?> field)) {
+                return false;
+            }
+            if (field.getProperties().containsKey(LEGACY_VALUE_LINK)) {
                 return false;
             }
             DirectLink previous = links.get(field);
@@ -323,11 +327,12 @@ public class Binder {
         }
     }
     /** */
-    private static <P> void bindControl( AbstractBaseController<P> formController, IFXEntity<P> fxEntity, Node node )
+    private static <P> void bindControl(AbstractBaseController<P> formController, IFXEntity<P> fxEntity, Node node,
+                                       boolean managedForm)
             throws Exception
     {
         if (node instanceof JInvValueField) {
-            bindValueControl(formController, fxEntity, (JInvValueField<?>) node);
+            bindValueControl(formController, fxEntity, (JInvValueField<?>) node, managedForm);
         } else if (node instanceof DatePicker) {
             bindDatePicker(formController, fxEntity, (DatePicker) node);
         } else if (node instanceof CheckBox) {
@@ -344,7 +349,8 @@ public class Binder {
     }
 
     /** */
-    private static <P> void bindValueControl(AbstractBaseController<P> ctrl, IFXEntity<P> fxEntity, JInvValueField<?> control )
+    private static <P> void bindValueControl(AbstractBaseController<P> ctrl, IFXEntity<P> fxEntity,
+                                            JInvValueField<?> control, boolean managedForm)
             throws Exception
     {
         final String fieldName = Controls.getFieldNameFromControl(control);
@@ -352,6 +358,10 @@ public class Binder {
         if( !S.isNullOrEmpty(fieldName) )
         {
             control.valueProperty().bindBidirectional( fxEntity.getProperty(fieldName) );
+            if (managedForm) {
+                // The legacy pair remains even if subsequent LOV or validation setup fails.
+                control.getProperties().put(ManagedBindings.LEGACY_VALUE_LINK, true);
+            }
             generateLov( control, ctrl.getTaskContext() );
             connectValidMan( ctrl, fxEntity.getPropertyDescriptor(fieldName), control  );
         }

@@ -31,6 +31,8 @@ import java.util.stream.Collectors;
 import static java.lang.invoke.MethodHandles.lookup;
 import static org.slf4j.LoggerFactory.getLogger;
 import static ru.inversion.fx.form.AbstractBaseController.CSS_CANCEL_BUTTON_CLASS;
+import static ru.inversion.fx.form.AbstractBaseController.FormModeEnum.VM_EDIT;
+import static ru.inversion.fx.form.AbstractBaseController.FormModeEnum.VM_INS;
 import static ru.inversion.fx.form.controls.IStateControl.State.ERROR;
 import static ru.inversion.fx.form.valid.Validator.Result;
 
@@ -56,6 +58,7 @@ public class ValidMan implements Serializable {
     private final StateValidator stateValidator = new StateValidator();
     /** Валидаторы для компонентов */
     private final ObservableList<Pair<Control, Validator>> cvList = FXCollections.observableList(new LinkedList<>());
+    private Map<Control, Runnable> binderListenerReleases;
 
     /** Валидаторы формы */
     private final ObservableList<Validator> fvList = FXCollections.observableList(new LinkedList<>());
@@ -88,6 +91,7 @@ public class ValidMan implements Serializable {
                     int validatorCount = getValidators( control ).size();
                     if ( validatorCount == 0 ) {
                         decorator.unmarkAndUntrack( MarkType.VALIDATABLE, control );
+                        releaseBinderListenersIfUnused(control);
                     }
     //                logger.info( "{}: removed validator. {} validators left", control, validatorCount );
                 } );
@@ -194,7 +198,9 @@ public class ValidMan implements Serializable {
         reqValidator.removeControls(controls);
         for (Control control : controls) {
             if (!reqValidator.isBinderRequired(control)) {
-                decorator.unmarkAndUntrack(MarkType.REQUIRED, control);
+                if (!decorator.removeBinderRequiredMark(control)) {
+                    decorator.unmarkAndUntrack(MarkType.REQUIRED, control);
+                }
             }
         }
     }
@@ -202,7 +208,10 @@ public class ValidMan implements Serializable {
     /** Internal Binder contribution, independent of legacy application Required membership. */
     public void setBinderRequired(Control control, boolean required) {
         if (reqValidator.setBinderRequired(control, required)) {
-            decorator.unmarkAndUntrack(MarkType.REQUIRED, control);
+            decorator.removeBinderRequiredMark(control);
+        } else if (required && controller != null &&
+                (controller.getFormMode() == VM_INS || controller.getFormMode() == VM_EDIT)) {
+            decorator.markBinderRequired(control);
         }
     }
 
@@ -210,9 +219,15 @@ public class ValidMan implements Serializable {
     public Runnable registerBinderValidators(Control control, List<Validator> validators) {
         List<Pair<Control, Validator>> registrations = new ArrayList<>(validators.size());
         validators.forEach(validator -> registrations.add(new Pair<>(control, validator)));
-        Runnable release = () -> cvList.removeIf(entry ->
-                registrations.stream().anyMatch(owned -> owned == entry));
+        Runnable release = () -> {
+            cvList.removeIf(entry -> registrations.stream().anyMatch(owned -> owned == entry));
+            releaseBinderListenersIfUnused(control);
+        };
         try {
+            if (!registrations.isEmpty() && control instanceof JInvValueField<?> field &&
+                    !Controls.<Boolean>getProperty(field, CONTROL_FOCUS_LISTENER, false)) {
+                installBinderListeners(field);
+            }
             cvList.addAll(registrations);
             return release;
         } catch (RuntimeException | Error failure) {
@@ -223,6 +238,40 @@ public class ValidMan implements Serializable {
             }
             throw failure;
         }
+    }
+
+    private void releaseBinderListenersIfUnused(Control control) {
+        if (binderListenerReleases == null || !binderListenerReleases.containsKey(control) ||
+                isControlInValidation(control) ||
+                calculatorMap.values().stream().anyMatch(controls -> controls.contains(control))) {
+            return;
+        }
+        binderListenerReleases.remove(control).run();
+    }
+
+    private void installBinderListeners(JInvValueField<?> field) {
+        var value = field.valueProperty();
+        var focus = field.focusedProperty();
+        var changeListener = new ValidInvalidationListener(field, this);
+        var focusListener = createFocusLostListener(field);
+        Object previousMarker = field.getProperties().get(CONTROL_FOCUS_LISTENER);
+        if (binderListenerReleases == null) {
+            binderListenerReleases = new IdentityHashMap<>();
+        }
+        binderListenerReleases.put(field, () -> {
+            focus.removeListener(focusListener);
+            value.removeListener(changeListener);
+            if (Boolean.TRUE.equals(field.getProperties().get(CONTROL_FOCUS_LISTENER))) {
+                if (previousMarker == null) {
+                    field.getProperties().remove(CONTROL_FOCUS_LISTENER);
+                } else {
+                    field.getProperties().put(CONTROL_FOCUS_LISTENER, previousMarker);
+                }
+            }
+        });
+        Controls.setProperty(field, CONTROL_FOCUS_LISTENER, true);
+        value.addListener(changeListener);
+        focus.addListener(focusListener);
     }
     /** Если фактический обладатель фокуса и проверяемый контрол совпадают - проверять не нужно. */
     private boolean isFocusOwner( final Control control )
@@ -615,9 +664,12 @@ public class ValidMan implements Serializable {
 
         //Регистрирование слушателя на изменение значения
         initChangeListener( control );
+        control.focusedProperty().addListener(createFocusLostListener(control));
+    }
 
+    private ChangeListener<Boolean> createFocusLostListener(Control control) {
         // Слушатель на потерю фокуса.
-        ChangeListener<Boolean> focusLostListener = ( v, o, newValue ) -> {
+        return ( v, o, newValue ) -> {
             // Не запускаем валидацию когда фокус пришёл, а не ушёл
             // или когда это компонент IStateControl и имеет состояние ERROR
             // или когда он только для чтения
@@ -659,7 +711,6 @@ public class ValidMan implements Serializable {
             clearSuccessEvent();
             choiceDialogShown = false;
         };
-        control.focusedProperty().addListener( focusLostListener );
     }
 
 //    /** Щёлкает ли пользователь по кнопкам заголовка в режиме MDI в данный момент? */

@@ -6,6 +6,7 @@ import java.util.ResourceBundle;
 import java.util.stream.Collectors;
 
 import javafx.beans.property.BooleanProperty;
+import javafx.beans.value.ChangeListener;
 import javafx.collections.ObservableList;
 import javafx.scene.Parent;
 import javafx.scene.control.ComboBoxBase;
@@ -41,6 +42,7 @@ public class ValidViewDecorator {
     }
 
     private final static String PROPERTY_MARK_TRACKING_TYPE = "ru.inversion.mark_tracking_type";
+    private static final Object BINDER_REQUIRED_MARK = new Object();
     private final static Logger logger = getLogger( MethodHandles.lookup().lookupClass() );
 
     public static final LabelStyleEnum DEFAULT_VALID_LABEL_STYLE = LabelStyleEnum.PLAIN;
@@ -135,6 +137,46 @@ public class ValidViewDecorator {
             control.getProperties().put(PROPERTY_MARK_TRACKING_TYPE, MarkType.NONE);
         }
         unmarkControls(type,controls);
+    }
+
+    void markBinderRequired(Control control) {
+        if (hasBinderRequiredMark(control)) {
+            return;
+        }
+        BooleanProperty editable = Controls.editableProperty(control).orElse(null);
+        ChangeListener<Boolean> listener = (property, oldValue, isEditable) -> {
+            if (isEditable) {
+                markControl(control, MarkType.REQUIRED);
+            } else {
+                unmarkControls(MarkType.REQUIRED, control);
+            }
+        };
+        Runnable release = () -> {
+            if (editable != null) {
+                editable.removeListener(listener);
+            }
+            unmarkControls(MarkType.REQUIRED, control);
+        };
+        control.getProperties().put(BINDER_REQUIRED_MARK, release);
+        if (editable != null) {
+            editable.addListener(listener);
+        }
+        if (editable == null || editable.get()) {
+            markControl(control, MarkType.REQUIRED);
+        }
+    }
+
+    boolean hasBinderRequiredMark(Control control) {
+        return control.getProperties().containsKey(BINDER_REQUIRED_MARK);
+    }
+
+    boolean removeBinderRequiredMark(Control control) {
+        Runnable release = (Runnable) control.getProperties().remove(BINDER_REQUIRED_MARK);
+        if (release == null) {
+            return false;
+        }
+        release.run();
+        return true;
     }
 
     private void markControl(Control c, MarkType type) {

@@ -146,7 +146,11 @@ public class ReqValidator {
         if (decorator != null) {
             allControls().stream().filter( c -> !c.isDisable() ).forEach( c -> {
                 try {
-                    decorator.markAndTrack(c, MarkType.REQUIRED );
+                    if (isBinderRequired(c) || decorator.hasBinderRequiredMark(c)) {
+                        decorator.markBinderRequired(c);
+                    } else {
+                        decorator.markAndTrack(c, MarkType.REQUIRED);
+                    }
                 } catch (Throwable ex) {
                     JInvErrorService.handleException("", ex);
                 }

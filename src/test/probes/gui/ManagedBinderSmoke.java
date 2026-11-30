@@ -4,6 +4,7 @@ import javafx.stage.Stage;
 import javafx.stage.WindowEvent;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.scene.Parent;
+import javafx.scene.Scene;
 import javafx.scene.layout.VBox;
 import ru.inversion.fx.app.BaseApp;
 import ru.inversion.fx.app.property.IAppProperties;
@@ -16,7 +17,9 @@ import ru.inversion.fx.form.FXEntity;
 import ru.inversion.fx.form.FXFormLauncher;
 import ru.inversion.fx.form.JInvFXFormController;
 import ru.inversion.fx.form.controls.JInvIntegerField;
+import ru.inversion.fx.form.controls.IValidatableByChangeValueControl;
 import ru.inversion.fx.form.controls.IValidatableControl.RequiredStateEnum;
+import ru.inversion.fx.form.valid.ValidMan;
 import ru.inversion.fx.form.valid.Validator;
 
 import javax.persistence.Column;
@@ -44,7 +47,7 @@ public final class ManagedBinderSmoke {
         @Column(name = "FIRST_VALUE")
         public Integer getFirst() { return first; }
         public void setFirst(Integer value) { first = value; }
-        @Column(name = "SECOND_VALUE")
+        @Column(name = "SECOND_VALUE", nullable = false)
         public Integer getSecond() { return second; }
         public void setSecond(Integer value) { second = value; }
     }
@@ -70,11 +73,18 @@ public final class ManagedBinderSmoke {
 
     private static final class Form extends AbstractBaseController<Bean> {
         final FXEntity<Bean> entity = new FXEntity<>(new Bean());
-        final JInvIntegerField first = new JInvIntegerField();
+        final JInvIntegerField first;
         final JInvIntegerField second = new JInvIntegerField();
-        final VBox root = new VBox(first, second);
+        final VBox root;
+        FormModeEnum mode = FormModeEnum.VM_NONE;
 
         Form() {
+            this(new JInvIntegerField());
+        }
+
+        Form(JInvIntegerField first) {
+            this.first = first;
+            root = new VBox(first, second);
             first.setFieldName("first");
             second.setFieldName("first");
         }
@@ -82,7 +92,7 @@ public final class ManagedBinderSmoke {
         @Override protected boolean isManagedBindingEnabled() { return true; }
         @Override public Parent getContentPane() { return root; }
         @Override public FXEntity<Bean> getFXEntity() { return entity; }
-        @Override public FormModeEnum getFormMode() { return FormModeEnum.VM_NONE; }
+        @Override public FormModeEnum getFormMode() { return mode; }
         @Override public ru.inversion.tc.TaskContext getTaskContext() { return null; }
         void bind() throws Exception { bindControls(); }
     }
@@ -92,6 +102,229 @@ public final class ManagedBinderSmoke {
             throw new AssertionError(label);
         }
         System.out.println("assert " + ++checks + " " + label);
+    }
+
+    private static void verifyLegacyRoute() throws Exception {
+        var editor = new JInvIntegerField() {
+            boolean direct;
+            final SimpleObjectProperty<Integer> alternate = new SimpleObjectProperty<>();
+            @Override public javafx.beans.property.Property<?> bindingProperty() {
+                return direct ? super.bindingProperty() : alternate;
+            }
+        };
+        installBinderValidator(editor);
+        var form = new Form(editor);
+        form.bind();
+        form.entity.setValue("first", 21);
+        check(editor.getValue() == 21, "R01 legacy route binds the real value property");
+        editor.direct = true;
+        form.bind();
+        form.bind();
+        int registrations = form.getValidMan().getValidators(editor).size();
+        form.root.getChildren().remove(editor);
+        form.bind();
+        form.entity.setValue("first", 22);
+        check(editor.getValue() == 22, "R01 legacy link still propagates after removal");
+        editor.setRequiredState(RequiredStateEnum.NOT_REQUIRED);
+        editor.setRequiredState(RequiredStateEnum.REQUIRED);
+        check(registrations > 0 && form.getValidMan().getValidators(editor).size() == registrations,
+                "R01 removal does not release a managed registration for the legacy control");
+        var directForm = new Form();
+        installBinderValidator(directForm.first);
+        directForm.bind();
+        directForm.first.setLovClassName("unsupported-while-managed");
+        try {
+            directForm.bind();
+            throw new AssertionError("R01 managed link must reject a switch to LOV");
+        } catch (Exception expected) {
+            check(expected.getCause() instanceof IllegalStateException, "R01 managed-to-LOV switch rejected");
+        }
+        directForm.entity.setValue("first", 23);
+        check(directForm.first.getValue() == 23 && directForm.getValidMan().getValidators(directForm.first).size() == 1,
+                "R01 rejected switch leaves one managed registration and the existing link");
+        directForm.root.getChildren().remove(directForm.first);
+        directForm.bind();
+        directForm.entity.setValue("first", 24);
+        check(directForm.first.getValue() == 23, "R01 rejected switch leaves no legacy link after detach");
+    }
+
+    private static final class ImmediateEditor extends JInvIntegerField
+            implements IValidatableByChangeValueControl {}
+
+    public static final class PassValidator implements Validator<Object> {
+        @Override public Result validate(Object value) { return null; }
+    }
+
+    private static void installBinderValidator(JInvIntegerField editor) {
+        editor.getProperties().put(ValidMan.CONTROL_INTERNAL_VALIDATOR_CLASSES,
+                java.util.List.of(PassValidator.class));
+    }
+
+    private static void verifyManagerReuse() throws Exception {
+        var editor = new ImmediateEditor();
+        installBinderValidator(editor);
+        var oldForm = new Form(editor);
+        oldForm.bind();
+        check(Boolean.TRUE.equals(editor.getProperties().get(ValidMan.CONTROL_FOCUS_LISTENER)),
+                "R02 marker installed");
+        oldForm.root.getChildren().remove(editor);
+        oldForm.bind();
+        ValidMan.setControlValueChanged(editor, false);
+        editor.setValue(41);
+        boolean released = !Boolean.TRUE.equals(editor.getProperties().get(ValidMan.CONTROL_FOCUS_LISTENER));
+        boolean oldCallback = oldForm.getValidMan().isControlValidated(editor)
+                || ValidMan.isControlValueChanged(editor);
+        var nextForm = new Form(editor);
+        nextForm.bind();
+        int[] calls = {0};
+        nextForm.getValidMan().bindValidators2Control(editor, (Validator<Object>) value -> {
+            calls[0]++;
+            return null;
+        });
+        editor.setValue(42);
+        check(released && !oldCallback && calls[0] == 1,
+                "R02 exact release and one callback from the new manager (released=" + released
+                        + ", former callback=" + oldCallback + ", new callbacks=" + calls[0] + ")");
+
+        for (boolean applicationFirst : new boolean[]{true, false}) {
+            var mixed = new ImmediateEditor();
+            var manager = new Form(mixed).getValidMan();
+            Validator<Object> application = value -> null;
+            Runnable release = manager.registerBinderValidators(mixed, java.util.List.of(new PassValidator()));
+            manager.getValidators(mixed).add(application);
+            if (applicationFirst) {
+                manager.getValidators(mixed).remove(application);
+            } else {
+                release.run();
+            }
+            check(Boolean.TRUE.equals(mixed.getProperties().get(ValidMan.CONTROL_FOCUS_LISTENER)),
+                    "R02 retain listeners while either validator owner remains");
+            if (applicationFirst) {
+                release.run();
+            } else {
+                manager.getValidators(mixed).remove(application);
+            }
+            check(!mixed.getProperties().containsKey(ValidMan.CONTROL_FOCUS_LISTENER),
+                    "R02 last validator owner releases Binder-acquired listeners");
+        }
+
+        var calculated = new ImmediateEditor();
+        var manager = new Form(calculated).getValidMan();
+        Runnable release = manager.registerBinderValidators(calculated, java.util.List.of(new PassValidator()));
+        int[] calculations = {0};
+        manager.bindControls2Calculator((Integer value, javafx.scene.control.Control control) -> calculations[0]++,
+                calculated);
+        release.run();
+        calculated.setValue(43);
+        check(calculations[0] == 1, "R02 independent calculator keeps its callback");
+    }
+
+    private static void verifyDynamicRequired() throws Exception {
+        var form = new Form();
+        installBinderValidator(form.first);
+        form.bind();
+        form.first.setRequiredState(RequiredStateEnum.REQUIRED);
+        check(!form.first.getStyleClass().contains("required"), "R03 no dynamic mark in VM_NONE");
+        form.first.setRequiredState(RequiredStateEnum.NOT_REQUIRED);
+        form.mode = AbstractBaseController.FormModeEnum.VM_EDIT;
+        form.first.setRequiredState(RequiredStateEnum.REQUIRED);
+        check(form.first.getStyleClass().contains("required"), "R03 dynamic Required mark in VM_EDIT");
+        form.first.setRequiredState(RequiredStateEnum.MODEL);
+        check(!form.first.getStyleClass().contains("required"), "R03 optional MODEL removes Binder mark");
+        form.first.setEditable(false);
+        check(!form.first.getStyleClass().contains("validatable"), "R03 validatable tracking hides when read-only");
+        form.first.setEditable(true);
+        check(form.first.getStyleClass().contains("validatable"), "R03 validatable mark returns on editability");
+        form.mode = AbstractBaseController.FormModeEnum.VM_INS;
+        form.first.setRequiredState(RequiredStateEnum.REQUIRED);
+        check(form.first.getStyleClass().contains("required"), "R03 dynamic Required mark in VM_INS");
+        form.getValidMan().addRequiredControl(form.first);
+        form.first.setRequiredState(RequiredStateEnum.NOT_REQUIRED);
+        check(form.first.getStyleClass().contains("required"), "R03 application Required preserves mark");
+        form.getValidMan().removeRequiredControl(form.first);
+        check(!form.first.getStyleClass().contains("required"), "R03 final application release clears mark");
+        form.getValidMan().addRequiredControl(form.first);
+        form.first.setRequiredState(RequiredStateEnum.REQUIRED);
+        form.getValidMan().removeRequiredControl(form.first);
+        check(form.first.getStyleClass().contains("required"), "R03 Binder Required preserves mark");
+        form.root.getChildren().remove(form.first);
+        form.bind();
+        check(!form.first.getStyleClass().contains("required"), "R03 managed removal clears mark");
+        form.root.getChildren().add(form.first);
+        form.bind();
+        check(form.first.getStyleClass().contains("required"), "R03 reattach restores mark");
+        check(form.entity.getPropertyDescriptor("second").isRequired(), "R03 second descriptor is required");
+        form.first.setRequiredState(RequiredStateEnum.NOT_REQUIRED);
+        form.first.setFieldName("second");
+        form.bind();
+        form.first.setRequiredState(RequiredStateEnum.MODEL);
+        check(form.first.getStyleClass().contains("required"), "R03 required MODEL adds mark");
+    }
+
+    private static void verifyFocusReuse() throws Exception {
+        var result = new CompletableFuture<Void>();
+        Platform.runLater(() -> {
+            Stage stage = null;
+            try {
+                OfflineApp.install();
+                var editor = new JInvIntegerField();
+                installBinderValidator(editor);
+                var oldForm = new Form(editor);
+                oldForm.bind();
+                oldForm.root.getChildren().remove(editor);
+                oldForm.bind();
+                var nextForm = new Form(editor);
+                nextForm.bind();
+                int[] calls = {0};
+                nextForm.getValidMan().bindValidators2Control(editor, (Validator<Object>) value -> {
+                    calls[0]++;
+                    return null;
+                });
+                stage = new Stage();
+                stage.setScene(new Scene(nextForm.root, 360, 180));
+                Stage window = stage;
+                var timer = new javafx.animation.AnimationTimer() {
+                    private boolean requestedEditorFocus;
+                    private boolean leftEditor;
+
+                    @Override public void handle(long now) {
+                        try {
+                            if (!window.isFocused()) {
+                                return;
+                            }
+                            if (!requestedEditorFocus) {
+                                requestedEditorFocus = true;
+                                editor.requestFocus();
+                            } else if (!leftEditor && editor.isFocused()) {
+                                editor.setValue(49);
+                                leftEditor = true;
+                                nextForm.second.requestFocus();
+                            } else if (leftEditor && nextForm.second.isFocused()) {
+                                check(calls[0] == 1, "R02 focus loss validates once in the new form");
+                                check(nextForm.getValidMan().isControlValidated(editor)
+                                                && !ValidMan.isControlValueChanged(editor),
+                                        "R02 focus validation updates changed and validated flags");
+                                stop();
+                                window.hide();
+                                result.complete(null);
+                            }
+                        } catch (Throwable failure) {
+                            stop();
+                            window.hide();
+                            result.completeExceptionally(failure);
+                        }
+                    }
+                };
+                stage.show();
+                timer.start();
+            } catch (Throwable failure) {
+                if (stage != null) {
+                    stage.hide();
+                }
+                result.completeExceptionally(failure);
+            }
+        });
+        result.get(12, TimeUnit.SECONDS);
     }
 
     private static void exercise() throws Exception {
@@ -262,12 +495,28 @@ public final class ManagedBinderSmoke {
             error.printStackTrace();
         });
         var task = new FutureTask<Void>(() -> {
-            exercise();
+            if (args.length == 1 && "focus-reuse".equals(args[0])) {
+                return null;
+            }
+            if (args.length == 1 && args[0].startsWith("r0")) {
+                OfflineApp.install();
+                switch (args[0]) {
+                    case "r01" -> verifyLegacyRoute();
+                    case "r02" -> verifyManagerReuse();
+                    case "r03" -> verifyDynamicRequired();
+                    default -> throw new IllegalArgumentException(args[0]);
+                }
+            } else {
+                exercise();
+            }
             return null;
         });
         try {
             Platform.startup(() -> Platform.runLater(task));
             task.get(15, TimeUnit.SECONDS);
+            if (args.length == 1 && "focus-reuse".equals(args[0])) {
+                verifyFocusReuse();
+            }
             if (args.length == 1 && "close".equals(args[0])) {
                 closeScenario();
             }
