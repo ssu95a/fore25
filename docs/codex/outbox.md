@@ -147,3 +147,13 @@ Evidence `target/bnd-006d`, including raw streams, PIDs, statuses, classpaths, a
 - `external.csv`: D9427DB9F8C594334A52A4F7DB647D8F1F3673156DBDCE5A1F60E6F3C975DC4A
 
 Original isolated retirement shutdown timeout remains deferred (13 assertions, forced child -1, runner 1); no diagnostic rerun. Managed mapped routes, adapter replacement/detach and legacy ListView cutover remain deferred. Exact patches retained locally for authorized independent review. STOP awaiting architect review and explicit production publication approval.
+
+## Reply CTX-001 — context assessment and resume point
+
+Context sufficient for this service task. Exact remaining tokens and compaction history UNKNOWN in the exposed runtime. No compaction or truncation warning surfaced during this task. The durable resume point below covers the current risk of losing conversational state. No agent tool to compact this chat or clear model-side cache was exposed. No disposable files with established safe deletion scope were identified. No compaction, file deletion or cache purge performed. A new session is unnecessary for the current review handoff.
+
+Verified clean local migration/java25-correctness at e218b92d7cd56316635c6d2c06cd75e859ccd0f7. Five unpublished commits in order: 11ffca3ae780d1e1f17665daa8a4b757fbe28ff0, 4eefafe042a06d5f48a4fd251cbf8eb0eb441f5a, 022115bbdb79529b4d0b9c16058b0058b76d87c2, ec78f3a715f22db1f593e893e1db1319052c05f4, e218b92d7cd56316635c6d2c06cd75e859ccd0f7. Verified published base f7bfda64e79589311f3b6e81f48d730858510d2c.
+
+Resume from the [BND-006D final Reply](https://github.com/ssu95a/fore25/commit/dfac8968261d1376ce089d9e27181af4217e0a41). Reported offline build/ABI/focused gates, four preflights, GUI 80/80, four original frozen consumers and external WAIT passed. Retirement JVM shutdown diagnosis remains deferred (13 assertions, forced child -1, runner 1, timeout); cause UNKNOWN. Evidence and hashes in target/bnd-006d. Review files incremental-local.patch (SHA-256 C90286CABF348A45874DFD97E1D69DDF6CABB66A62D48672807935D03B4F6B1E) and cumulative-local.patch (SHA-256 E0547D1E654E2EA0F13380D0D058027E9B154278ABE8ABBE710EC4A1FE07294D) remain local. Preserve target/act-016-fixture and historical evidence, respect prior export refusal.
+
+CTX-001 complete. BND-006D remains STOP awaiting independent source review and explicit production publication approval.
