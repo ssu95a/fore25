@@ -176,3 +176,11 @@ Evidence under `target/bnd-006e`, including RED/GREEN raw streams, PIDs, statuse
 - external.csv: BE0748AAFE602FDEA31ECEF60CF8AA49826FA69197BDD84890E579812B23A656
 
 Narrow BND-005 retirement shutdown timeout remains deferred and its diagnosis UNKNOWN (13 assertions, forced child -1, runner 1); no diagnostic rerun. Previously deferred routes unchanged in scope. Exact patches remain local for authorized review. STOP awaiting independent source review and explicit production publication approval.
+
+## Reply BND-PUBLISH — exact fast-forward verified
+
+Pushed only refs/heads/migration/java25-correctness to origin (https://github.com/ssu95a/fore25.git). Ordinary fast-forward exited 0. Live git ls-remote verified before f7bfda64e79589311f3b6e81f48d730858510d2c and after b91d23e7b3d36450fc5027cf75cd3a216d2b075b. Local HEAD was b91d23e7b3d36450fc5027cf75cd3a216d2b075b before and after, clean and now aligned with origin.
+
+Verified the six sole-parent links in order from the published base: 11ffca3ae780d1e1f17665daa8a4b757fbe28ff0, 4eefafe042a06d5f48a4fd251cbf8eb0eb441f5a, 022115bbdb79529b4d0b9c16058b0058b76d87c2, ec78f3a715f22db1f593e893e1db1319052c05f4, e218b92d7cd56316635c6d2c06cd75e859ccd0f7, b91d23e7b3d36450fc5027cf75cd3a216d2b075b. Verified retained patch hashes and reverse applicability, plus six source entries, 1,313 candidate outputs/dependency entries, 12 managed probe artifacts and 368 frozen/external inputs in target/bnd-006e. No new tests or GUI runs. Prior evidence and frozen fixtures preserved.
+
+BND-006E shown-gate protocol lapse recorded: explicit desktop release was not established. BND-005 retirement shutdown timeout remains narrowly deferred and its cause UNKNOWN. Managed mapped routes, adapter replacement/detach and legacy ListView cutover remain deferred. STOP awaiting independent remote verification and the next decision.
