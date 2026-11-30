@@ -74,6 +74,9 @@ public class Binder {
         }
         try {
             bindControls(fxEntity, controlList, ctrl, managed);
+            if (managed != null && controlList != null && fxEntity != null) {
+                managed.detachAbsentControls(controlList);
+            }
         } finally {
             if (managed != null) {
                 managed.installing = false;
@@ -190,10 +193,41 @@ public class Binder {
             return true;
         }
 
+        void detachAbsentControls(List<? extends Node> controls) {
+            if (links.isEmpty()) {
+                return;
+            }
+            List<DirectLink> detached = null;
+            for (Iterator<DirectLink> iterator = links.values().iterator(); iterator.hasNext();) {
+                DirectLink link = iterator.next();
+                boolean present = false;
+                for (Node control : controls) {
+                    if (control == link.field) {
+                        present = true;
+                        break;
+                    }
+                }
+                if (!present) {
+                    iterator.remove();
+                    if (detached == null) {
+                        detached = new ArrayList<>();
+                    }
+                    detached.add(link);
+                }
+            }
+            if (detached != null) {
+                releaseLinks(detached.iterator());
+            }
+        }
+
         void close() {
             retired = true;
+            releaseLinks(links.values().iterator());
+        }
+
+        private static void releaseLinks(Iterator<DirectLink> iterator) {
             RuntimeException failure = null;
-            for (Iterator<DirectLink> iterator = links.values().iterator(); iterator.hasNext();) {
+            while (iterator.hasNext()) {
                 DirectLink link = iterator.next();
                 iterator.remove();
                 try {

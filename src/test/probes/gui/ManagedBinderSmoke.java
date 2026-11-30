@@ -83,6 +83,7 @@ public final class ManagedBinderSmoke {
         @Override public Parent getContentPane() { return root; }
         @Override public FXEntity<Bean> getFXEntity() { return entity; }
         @Override public FormModeEnum getFormMode() { return FormModeEnum.VM_NONE; }
+        @Override public ru.inversion.tc.TaskContext getTaskContext() { return null; }
         void bind() throws Exception { bindControls(); }
     }
 
@@ -127,6 +128,13 @@ public final class ManagedBinderSmoke {
         check(form.getValidMan().getValidators(first).contains(independent), "managed detach leaves application validator");
         model.setValue(31);
         check(second.getValue() == 31, "another editor retains its exact link");
+        form.root.getChildren().remove(second);
+        form.bind();
+        model.setValue(32);
+        check(second.getValue() == 31, "removed control releases exact pair after successful traversal");
+        form.root.getChildren().add(second);
+        form.bind();
+        check(second.getValue() == 32, "reattached control projects current model");
     }
 
     private static void verifyMixedRegistrations() {
