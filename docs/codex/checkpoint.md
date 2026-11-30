@@ -1,16 +1,16 @@
 # Fore25 operational checkpoint
 
-Updated 2026-11-30 after independent cumulative source patch review. Architect owns this reviewed snapshot.
+Updated 2026-11-30 for BND-006D corrective package authorization. Architect owns this reviewed snapshot.
 VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN = not independently established.
 
 ## Production and mailbox
 - Repository: ssu95a/fore25; local Windows checkout D:\Java\Projects\fore25; remote origin.
 - Production branch: migration/java25-correctness; remote SHA VERIFIED f7bfda64e79589311f3b6e81f48d730858510d2c.
-- Mailbox branch: agent/codex-mailbox; last reviewed Reply commit eb95d89babe67acb499bb900cd382b2ff7fa2bec.
+- Mailbox branch: agent/codex-mailbox; last reviewed Reply commit eb95d89babe67acb499bb900cd382b2ff7fa2bec; preceding architect review c9dc886e7c317f3fb7245d30b0a5a992cd903067.
 - Historical archived snapshot: e676cb0ee656b5b30b99f2e4282e9d9682e6bd49.
-- Active package: BND-005 / BND-006A/B/C.
-- Status: FUNCTIONAL GATES PASSED / RETIREMENT SHUTDOWN DEFERRED (REPORTED); ARCHITECT REVIEW CHANGES REQUIRED; STOP, no production push.
-- Codex writer turn relinquished by final STOP. GUI input no longer required for completed gate. No corrective execution authorization yet.
+- Active package: BND-005 / BND-006A/B/C/D; active task BND-006D.
+- Status: BND-006D AUTHORIZED; previous functional gates passed (reported), review changes required. No production push.
+- Codex writer turn after publication. New execution not yet confirmed. Desktop release for new shown gates not confirmed.
 
 ## Candidate (REPORTED, not independently inspected)
 - 11ffca3ae780d1e1f17665daa8a4b757fbe28ff0 BND-005, parent production SHA above.
@@ -20,7 +20,7 @@ VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN 
 - No production push authorized. Preserve all four unpublished commits; no pull/reset/stash/clean/rebase.
 
 ## Decisions and reported checks
-- [Active Binder decisions](inbox.md); latest [fresh complete cumulative gate authorization](https://github.com/ssu95a/fore25/blob/36f11bf7d9fc6109f94a20af16958c732051d3a5/docs/codex/inbox.md).
+- [Active Binder decisions](inbox.md); latest BND-006D correction authorization in inbox. Prior [fresh complete cumulative gate authorization](https://github.com/ssu95a/fore25/blob/36f11bf7d9fc6109f94a20af16958c732051d3a5/docs/codex/inbox.md).
 - [Latest cumulative PASS Reply](https://github.com/ssu95a/fore25/blob/eb95d89babe67acb499bb900cd382b2ff7fa2bec/docs/codex/outbox.md).
 - Fresh offline compile/test-compile (654 production, 4 test sources), five ABI dumps, focused 17/46/13/2, GUI 80/80, three independent focused preflights, four original frozen consumers and external WAIT all passed; natural exits 0/0, no timeout. Two known TextAreaSkin diagnostics matched retained stack payload.
 - Fresh rehash: 1313 candidate files (1134 production, 9 test, 170 dependency JARs), 368 frozen/external inputs, five source entries, all 494 historical entries matched. Evidence and manifest SHA-256 values in latest Reply; files not independently inspected.
@@ -39,4 +39,4 @@ VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN 
 - CTRL-201 and FP-014 design-only; FP-015 later; FP-010 cancelled. Action Phase III closed.
 
 ## Next action
-Propose scoped BND-006D correction of BND-R01/R02/R03 with focused regressions and fresh full cumulative gate; awaiting user approval. Preserve existing four local commits and all evidence. No new GUI tests or source changes authorized. Preserve previous failures and frozen evidence. After approved publication verify exact remote ancestry/SHA. See [protocol](protocol.md) and [historical index](archive/index.md).
+Execute authorized BND-006D correction of BND-R01/R02/R03 with focused regressions and fresh full cumulative gate. Preserve existing four local commits and all evidence. Separate local correction commit only on successful gates; independent review and explicit publication approval still required. Preserve previous failures and frozen evidence. After approved publication verify exact remote ancestry/SHA. See [protocol](protocol.md) and [historical index](archive/index.md).
