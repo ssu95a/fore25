@@ -90,3 +90,19 @@ Evidence target/bnd-006c-lifecycle: build, ABI, managed-offline, capability/trav
 Live production verified at `f7bfda64e79589311f3b6e81f48d730858510d2c`. Local `migration/java25-correctness` at `022115bbdb79529b4d0b9c16058b0058b76d87c2`, parents `4eefafe042a06d5f48a4fd251cbf8eb0eb441f5a` and `11ffca3ae780d1e1f17665daa8a4b757fbe28ff0` in sequence. Only Binder.java and ManagedBinderSmoke.java modified. Reverse patch check and git diff --check passed. All 494 retained SHA-256 entries in `target/bnd-006c-lifecycle/evidence-sha256.csv` matched.
 
 The retained manifest covers the patches, logs and probe classes. `dependencies.txt` records paths and the ABI dumps record signatures. No baseline byte hashes for the production class tree or the resolved dependency JARs from the BND-006C run were located. Their identity to the previously tested binaries remains unverified. Stopped before new desktop preflight, frozen consumers or external WAIT. No new JVM results or production commit. Prior 80/80 and the prior preflight failure remain preserved. Resume requires the retained artifact baseline or a decision authorizing a fresh candidate and its gates.
+
+## Reply BND-006C — fresh cumulative gates passed, retirement shutdown deferred
+
+Local commit `ec78f3a715f22db1f593e893e1db1319052c05f4`, sole parent `022115bbdb79529b4d0b9c16058b0058b76d87c2`. Only `src/main/java/ru/inversion/fx/form/Binder.java` and `src/test/probes/gui/ManagedBinderSmoke.java` changed. Committed blobs match tested sources after Git normalization. Working tree clean. Production base verified at `f7bfda64e79589311f3b6e81f48d730858510d2c`. Production not pushed.
+
+Fresh offline Maven compile/test-compile on Java 25.0.1 and JavaFX 25 passed (654 production and four test sources recompiled). Five cumulative ABI dumps matched the approved candidate. Managed direct/ownership, capability, traversal and adapter recovery passed 17/46/13/2 assertions. All 80 GUI modes, four original frozen consumers (keys, key-edges, meta, bridge), and external WAIT passed. All child/runner exits 0/0, no timeouts. The two known TextAreaSkin diagnostics matched the retained stack payload. Three independent shown preflights had focus and natural exits 0/0. Frozen load hashes matched prior logs. External WAIT JVM 11488, runner 10764, exits 0/0.
+
+Evidence under `target/bnd-006c-fresh`, including raw streams, PIDs, statuses, classpaths and build command. Final rehash verified all 1,313 candidate files (1,134 production, 9 test, 170 dependency JARs), 368 frozen/external inputs, five source entries and all 494 historical entries. Manifest SHA-256:
+- artifacts.sha256.csv: 979548A5A579084E0D496C550E4BE9CD58873B5A96875DC5C1C17F307011D70E
+- frozen-inputs.sha256.csv: 987CB8F67353DF233F41BC3D6C5A4334E4EBC1E4303EBAE0CC1AE0C017459D0B
+- source.sha256.csv: FDD5CE3F741FB1972D97FF8E49E82AB7D79D54F51DF1C25F4EBA539ACC0CDE1F
+- matrix.csv: 1C4F1F0BA0CF60167676DE48A19B42E9032346B55FBC1B7BF9F80418688D49CE
+- direct.csv: D0773199F4C78AACE52DA84EBA7866E40BD5C27A78DDA85B2ADFF205AE410BA1
+- external.csv: 559EA91575198BB70356D2867A23E5829D1E0A933E7018D4FA8077E94D3203E0
+
+Historic binary identity remains UNKNOWN. The isolated BND-005 retirement shutdown remains deferred (13 assertions and PASS marker, prior forced child -1, runner 1, timeout). No diagnostic rerun. Managed mapped routes, adapter replacement/detach and legacy ListView cutover remain deferred. Cumulative patch stays at `target/bnd-006c-lifecycle/cumulative-local.patch` for authorized review. STOP awaiting architect review and explicit production publication approval.
