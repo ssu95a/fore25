@@ -157,3 +157,22 @@ Verified clean local migration/java25-correctness at e218b92d7cd56316635c6d2c06c
 Resume from the [BND-006D final Reply](https://github.com/ssu95a/fore25/commit/dfac8968261d1376ce089d9e27181af4217e0a41). Reported offline build/ABI/focused gates, four preflights, GUI 80/80, four original frozen consumers and external WAIT passed. Retirement JVM shutdown diagnosis remains deferred (13 assertions, forced child -1, runner 1, timeout); cause UNKNOWN. Evidence and hashes in target/bnd-006d. Review files incremental-local.patch (SHA-256 C90286CABF348A45874DFD97E1D69DDF6CABB66A62D48672807935D03B4F6B1E) and cumulative-local.patch (SHA-256 E0547D1E654E2EA0F13380D0D058027E9B154278ABE8ABBE710EC4A1FE07294D) remain local. Preserve target/act-016-fixture and historical evidence, respect prior export refusal.
 
 CTX-001 complete. BND-006D remains STOP awaiting independent source review and explicit production publication approval.
+
+## Reply BND-006E — residual R03 reproduced and corrected; cumulative gates passed
+
+Local commit `b91d23e7b3d36450fc5027cf75cd3a216d2b075b`, sole parent `e218b92d7cd56316635c6d2c06cd75e859ccd0f7`. Committed blobs match tested sources after Git normalization. Tree clean. Production base `f7bfda64e79589311f3b6e81f48d730858510d2c`; no production push. Changed ValidMan.java, ValidViewDecorator.java, ManagedBinderSmoke.java.
+
+RED on exact BND-006D: both release orders, with and without independent validator, restored stale Required CSS and label style after editable false/true despite no remaining membership. Existing legacy REQUIRED tracker outlived removal of Binder's separate mark. The exact focused fixture exited 1 naturally (runner 5040/JVM 17348, no timeout). Corrected mixed-owner final removal resets the legacy REQUIRED tracking slot or restores VALIDATABLE tracking if an independent validator survives. Legacy-only removal remains on its original path. No new retained per-control state, listener or registry.
+
+GREEN same fixture: 21 assertions across all four cases, including retained Required while one owner remains, absence after final removal, CSS/label transitions, and editability behavior with surviving validator. Runner 5676/JVM 608, natural 0/0. Fresh offline compile/test-compile, six unchanged ABI surfaces and diff check passed. Existing R01/R02/R03/managed 6/7/13/17 and capability/traversal/adapter 46/13/2 passed. Actual shown R02 focus-loss 2 assertions passed (runner 2852/JVM 18276). Four independent shown preflights confirmed focus. GUI 80/80, all four original frozen consumers and external WAIT passed. All gate child/runner exits 0/0, no timeouts. Known TextAreaSkin diagnostics matched historical payload; frozen load hashes matched prior logs. External WAIT runner 15744/JVM 2152.
+
+Evidence under `target/bnd-006e`, including RED/GREEN raw streams, PIDs, statuses, classpaths and completion-verification.txt. Final rehash verified 1,313 candidate outputs and dependencies, 368 frozen/external inputs, 12 managed probe artifacts and six source entries. Earlier BND-006D build files preserved and reverified. SHA-256:
+- artifacts.sha256.csv: 428BF1B9F9D87573292E935B1839C38CE2C8B8D106857C87CEF4A97032F45A87
+- source.sha256.csv: E202DCC5B60FDCA1A328F3F9EDBAA151379E6A25B7534DF87B89630CEE3C32D3
+- incremental-local.patch: DD9AAFA31BE13F07C054C38E4C4DF9B182C07F0592BD2562831BF6B3BA4ED56D
+- cumulative-local.patch: A848633F2864E45B0CEF6A0379F2A0CD9643EF775A4AE90AD58147C0E51ABBC5
+- matrix.csv: FA9DC5017B079E4DAB431EA806DC26E3AA0C0A71538DAA599D800AF96854D68E
+- direct.csv: CF69B6D799729411D6A1278358A101E89CC9ECCDCDF299B1578F55FC6CA898AB
+- external.csv: BE0748AAFE602FDEA31ECEF60CF8AA49826FA69197BDD84890E579812B23A656
+
+Narrow BND-005 retirement shutdown timeout remains deferred and its diagnosis UNKNOWN (13 assertions, forced child -1, runner 1); no diagnostic rerun. Previously deferred routes unchanged in scope. Exact patches remain local for authorized review. STOP awaiting independent source review and explicit production publication approval.
