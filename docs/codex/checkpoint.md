@@ -1,6 +1,6 @@
 # Fore25 operational checkpoint
 
-Updated after independent BND-006E incremental source review. Architect owns this reviewed snapshot.
+Updated for explicit user Binder publication approval. Architect owns this reviewed snapshot.
 VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN = not independently established.
 
 ## Production and mailbox
@@ -9,8 +9,8 @@ VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN 
 - Mailbox branch: agent/codex-mailbox; last reviewed Reply commit 453ed6881ecc57251418c204560bba8a92b2ef60.
 - Historical archived snapshot: e676cb0ee656b5b30b99f2e4282e9d9682e6bd49.
 - Active package: BND-005 / BND-006A/B/C/D/E.
-- Status: FUNCTIONAL GATES PASSED / RETIREMENT SHUTDOWN DEFERRED (REPORTED); ARCHITECT SOURCE REVIEW ACCEPTED in scoped coverage; STOP awaiting explicit user production publication approval.
-- Codex writer turn relinquished. GUI input no longer required for completed gate.
+- Status: FUNCTIONAL GATES PASSED / RETIREMENT SHUTDOWN DEFERRED (REPORTED); ARCHITECT SOURCE REVIEW ACCEPTED in scoped coverage; PUBLICATION AUTHORIZED for exact b91d23e7 candidate; actual push not yet confirmed.
+- Codex writer turn for exact fast-forward publication. No GUI input required.
 
 ## Candidate (REPORTED; local tree not independently inspected)
 - 11ffca3ae780d1e1f17665daa8a4b757fbe28ff0 BND-005, parent production SHA above.
@@ -19,7 +19,7 @@ VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN 
 - ec78f3a715f22db1f593e893e1db1319052c05f4 BND-006C.
 - e218b92d7cd56316635c6d2c06cd75e859ccd0f7 BND-006D.
 - b91d23e7b3d36450fc5027cf75cd3a216d2b075b BND-006E, sole parent BND-006D; reported clean local HEAD and committed blobs matching tested normalized sources. Each preceding commit is reported child of previous one.
-- Preserve all six unpublished commits; no production push, pull/reset/stash/clean/rebase.
+- Preserve exact six-commit chain; only approved ordinary fast-forward publication permitted. No pull/reset/stash/clean/rebase/force.
 
 ## Decisions and reported checks
 - [Active Binder decisions](inbox.md); latest [BND-006E authorization](https://github.com/ssu95a/fore25/blob/5bb09fbfd30fa945af9808b772b852cab344c7fe/docs/codex/inbox.md).
@@ -41,4 +41,4 @@ VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN 
 - CTRL-201 and FP-014 design-only; FP-015 later; FP-010 cancelled. Action Phase III closed.
 
 ## Next action
-Await explicit user publication approval for exact six-commit chain to b91d23e7b3d36450fc5027cf75cd3a216d2b075b. Verify clean local HEAD, exact ancestry and reviewed/tested source identity, unchanged live remote base; publish only ordinary fast-forward, no force or rewrite. No new tests or production changes authorized. Preserve all prior evidence and frozen fixtures. Verify exact remote ancestry/SHA after approved publication. See [protocol](protocol.md) and [historical index](archive/index.md).
+Execute user-approved publication of exact six-commit chain to b91d23e7b3d36450fc5027cf75cd3a216d2b075b. Verify clean local HEAD, exact ancestry and reviewed/tested source identity, unchanged live remote base; publish only ordinary fast-forward, no force or rewrite. No new tests or production changes authorized. Preserve all prior evidence and frozen fixtures. Verify exact remote ancestry/SHA after approved publication. See [protocol](protocol.md) and [historical index](archive/index.md).

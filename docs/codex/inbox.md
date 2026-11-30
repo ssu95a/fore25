@@ -271,3 +271,20 @@ Do not stop after acknowledging or summarizing.
 No additional confirmation is required within the approved scope.
 Continue until completion or a genuine STOP condition.
 Publish actual execution results to outbox.
+
+
+## Decision BND-PUBLISH — approved exact Binder package fast-forward
+
+User explicitly approved publication after scoped independent source review ACCEPTED at mailbox 3af5d24a9934c37a7c9fafc60ca8b194ca569cb7. Publish only the exact six-commit local candidate on migration/java25-correctness in D:\Java\Projects\fore25, remote origin. No new implementation or tests authorized.
+
+1. Verify clean local HEAD b91d23e7b3d36450fc5027cf75cd3a216d2b075b, exact sole-parent chain in order from published base f7bfda64e79589311f3b6e81f48d730858510d2c: 11ffca3ae780d1e1f17665daa8a4b757fbe28ff0 -> 4eefafe042a06d5f48a4fd251cbf8eb0eb441f5a -> 022115bbdb79529b4d0b9c16058b0058b76d87c2 -> ec78f3a715f22db1f593e893e1db1319052c05f4 -> e218b92d7cd56316635c6d2c06cd75e859ccd0f7 -> b91d23e7b3d36450fc5027cf75cd3a216d2b075b. Verify origin URL and live remote branch still at exact published base. Confirm reviewed/tested source identity and retained BND-006E evidence, including incremental patch SHA-256 DD9AAFA31BE13F07C054C38E4C4DF9B182C07F0592BD2562831BF6B3BA4ED56D and cumulative patch SHA-256 A848633F2864E45B0CEF6A0379F2A0CD9643EF775A4AE90AD58147C0E51ABBC5. No reconstruction with differing patch bytes or silent changes. STOP on any unexpected mismatch or divergent remote.
+2. Publish the exact candidate by ordinary fast-forward only (git push origin b91d23e7b3d36450fc5027cf75cd3a216d2b075b:refs/heads/migration/java25-correctness). No force, rebase, merge, amend, reset, pull, new production commit or extra ref updates. Verify live remote HEAD equals exact candidate and local tree remains clean. If push fails or remote advances unexpectedly, STOP; do not retry blindly.
+3. Preserve all prior evidence and frozen fixtures. Narrow BND-005 retirement shutdown timeout remains deferred, cause UNKNOWN, not waived for other cases. Managed mapped routes, adapter replacement/detach and legacy ListView cutover remain deferred. Record the BND-006E shown-gate desktop release protocol lapse (explicit release not established); do not run any further GUI gates or tests for this publication. No FP-014, CTRL-201, ThreadPoolManager or other follow-up implementation.
+4. Compact Reply in outbox with exact local and remote before/after SHA, six-commit ancestry verification, remote name/URL, push result, clean status, retained evidence and residual limitations. STOP after publication verification; await architect independent remote verification and next decision. Do not autonomously start another package.
+
+EXECUTE NOW.
+Start executing the approved publication immediately.
+Do not stop after acknowledging or summarizing.
+No additional confirmation is required within the approved scope.
+Continue until completion or a genuine STOP condition.
+Publish actual execution results to outbox.
