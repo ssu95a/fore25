@@ -1,18 +1,19 @@
 # Fore25 operational checkpoint
 
-MAIL-001 rotation baseline, 2026-11-30. Architect owns this reviewed snapshot.
+Updated for BND-006C continuation, 2026-11-30. Architect owns this reviewed snapshot.
 VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN = not independently established. Never infer local state from remote state.
 
 ## Production and mailbox
 - Repository: ssu95a/fore25; local Windows checkout D:\Java\Projects\fore25; remote origin.
 - Production branch: migration/java25-correctness
-- Production remote SHA (VERIFIED before rotation): f7bfda64e79589311f3b6e81f48d730858510d2c
+- Production remote SHA (VERIFIED before continuation): f7bfda64e79589311f3b6e81f48d730858510d2c
 - Mailbox branch: agent/codex-mailbox
-- Last reviewed mailbox SHA / archived snapshot: e676cb0ee656b5b30b99f2e4282e9d9682e6bd49
-- This checkpoint's containing commit is the rotation; resolve its actual SHA from Git, not a self-reference.
+- Last reviewed mailbox SHA: da65a92022b404b912867b7fba56e17814614db8
+- Historical archived snapshot: e676cb0ee656b5b30b99f2e4282e9d9682e6bd49
+- This checkpoint's containing commit is the continuation decision; resolve its actual SHA from Git, not a self-reference.
 - Active package: BND-005 / BND-006A/B/C; active task BND-006C.
-- Status: PARTIAL / STOP (frozen desktop preflight); MAIL-001 infrastructure only.
-- Codex stopped/waiting: confirmed by user before rotation; not an independent process inspection.
+- Status: continuation AUTHORIZED; last execution PARTIAL / STOP (frozen desktop preflight). New execution not yet confirmed.
+- User released desktop keyboard/mouse to Codex for remaining gates; actual focus readiness and local execution UNKNOWN. Codex writer turn after publication.
 
 ## Candidate (REPORTED, current local tree UNKNOWN)
 - 11ffca3ae780d1e1f17665daa8a4b757fbe28ff0 BND-005, parent production SHA above.
@@ -23,7 +24,8 @@ VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN 
 
 ## Decisions and reported checks
 - [Active Binder decisions](inbox.md): original scope, extension, research autonomy, exclusive managed ownership, explicit controller opt-in and registration ownership, narrow retirement deferral.
-- Latest approved Binder decision: [defer isolated retirement shutdown only](https://github.com/ssu95a/fore25/blob/e676cb0ee656b5b30b99f2e4282e9d9682e6bd49/docs/codex/inbox.md#L5870-L5886).
+- Latest approved Binder decision: [BND-006C continuation, 2026-11-30](inbox.md#decision-bnd-006c--resume-remaining-cumulative-gates-2026-11-30).
+- Earlier narrow deferral: [defer isolated retirement shutdown only](https://github.com/ssu95a/fore25/blob/e676cb0ee656b5b30b99f2e4282e9d9682e6bd49/docs/codex/inbox.md#L5870-L5886).
 - Latest Binder reply: [cumulative STOP](https://github.com/ssu95a/fore25/blob/e676cb0ee656b5b30b99f2e4282e9d9682e6bd49/docs/codex/outbox.md#L7606-L7617).
 - Offline compile, diff check, cumulative ABI, managed direct 17, capability 46, traversal 13, adapter recovery 2, GUI 80/80 reported passed; known exact two TextAreaSkin NPEs.
 - Frozen preflight shown=true focused=false; child/runner 0/0, semantic FAIL, overall exit 1. Frozen four and external WAIT not run on cumulative candidate.
@@ -37,4 +39,4 @@ VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN 
 - CTRL-201 and FP-014 design-only; no new production scope. FP-015 later. FP-010 cancelled. Action Phase III closed.
 
 ## Next action
-Keep BND-006C STOP. Only a fresh explicit continuation decision can resume it. Confirm desktop readiness and candidate/source/dependency identity, run remaining cumulative gates without rerunning unrelated/deferred work if identity is unchanged. Preserve prior RED. Local commit only if authorized gates pass. Final architect review of exact cumulative diff, explicit publication approval, then verify production ancestry/remote. See [protocol](protocol.md), [historical index](archive/index.md).
+Execute approved BND-006C continuation. Confirm desktop readiness and candidate/source/dependency identity, run remaining cumulative gates without rerunning unrelated/deferred work if identity is unchanged. Preserve prior RED. Local commit only if authorized gates pass. Final architect review of exact cumulative diff, explicit publication approval, then verify production ancestry/remote. See [protocol](protocol.md), [historical index](archive/index.md).

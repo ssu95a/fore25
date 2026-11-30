@@ -159,3 +159,18 @@ Publish actual execution results to outbox.
 ## Decision MAIL-001 — mailbox rotation only
 
 Approved by user; Codex confirmed stopped/waiting by user. Adopt protocol.md for subsequent mailbox exchanges. Read the current checkpoint and retained active decisions; do not replay previous EXECUTE NOW commands. No BND-006C execution, desktop tests, production changes, local commit or push is authorized by MAIL-001. No acknowledgment commit required. Wait for a separate explicit continuation decision. Evidence transport changes only; no weakening of review or production gates.
+
+## Decision BND-006C — resume remaining cumulative gates (2026-11-30)
+
+APPROVED by user: Codex has exclusive desktop keyboard/mouse access now. Adopt MAIL-001 protocol; this decision releases only the frozen desktop STOP in the sense of authorizing a fresh readiness check and completion attempt. It is not proof of desktop readiness or a waiver of failure. No other scope changes.
+
+1. Verify exact production remote f7bfda64e79589311f3b6e81f48d730858510d2c, local branch migration/java25-correctness, local HEAD 022115bbdb79529b4d0b9c16058b0058b76d87c2 and parent chain through 4eefafe042a06d5f48a4fd251cbf8eb0eb441f5a and 11ffca3ae780d1e1f17665daa8a4b757fbe28ff0; expected dirty files Binder.java and ManagedBinderSmoke.java only. Verify candidate patch, compiled artifact/dependency and frozen fixture identity against retained target/bnd-006c-lifecycle evidence before reuse. STOP on unexplained mismatch, unexpected tree or loss of evidence. No pull/reset/stash/clean/rebase, no replacement of local changes.
+2. On unchanged exact candidate, reuse completed compile/ABI/focused/80-of-80 evidence. Perform fresh independent shown desktop preflight, require actual focus and natural exit. Run remaining original frozen four consumers and external WAIT under existing gate discipline, with independent preflight for each focus-sensitive group and after session change. Preserve previous failed preflight and all raw evidence, actual child/runner PIDs and native/outer exits, markers, timeouts and hashes. No frozen recompilation, retry-to-green, forced focus hacks, Robot, broad reruns merely to obtain green or weakened assertions. STOP on fresh genuine failure; report actual results.
+3. If all remaining gates pass with exact identity established, authorized local BND-006C commit only, parent 022115bbdb79529b4d0b9c16058b0058b76d87c2. Verify resulting tree and SHA; record cumulative gate outcome with previously accepted narrow retirement shutdown deferral, not unconditional GREEN. No production push before final architect review and explicit approval. Preserve cumulative patch for authorized independent review; do not bypass previous automatic export refusal. Use compact Reply per protocol.md, with file list, hashes, evidence locations, blockers and residuals. Do not reopen deferred shutdown, managed mapped/adapter/ListView work, CTRL-201 or FP-014. Stop after final cumulative package report awaiting architect review.
+
+EXECUTE NOW.
+Start executing the approved task immediately.
+Do not stop after acknowledging or summarizing.
+No additional confirmation is required within the approved scope.
+Continue until completion or a genuine STOP condition.
+Publish actual execution results to outbox.
