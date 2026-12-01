@@ -17,6 +17,8 @@ import ru.inversion.fx.form.FXEntity;
 import ru.inversion.fx.form.FXFormLauncher;
 import ru.inversion.fx.form.JInvFXFormController;
 import ru.inversion.fx.form.controls.JInvIntegerField;
+import ru.inversion.fx.form.controls.JInvTextField;
+import ru.inversion.fx.form.property.ForeProperty;
 import ru.inversion.fx.form.controls.IValidatableByChangeValueControl;
 import ru.inversion.fx.form.controls.IValidatableControl.RequiredStateEnum;
 import ru.inversion.fx.form.valid.ValidMan;
@@ -106,6 +108,265 @@ public final class ManagedBinderSmoke {
         }
         System.out.println("assert " + ++checks + " " + label);
     }
+
+    @Entity
+    public static class StringBean {
+        private String first = "";
+        private String second = "two";
+
+        @Id @Column(name = "ID")
+        public Integer getId() { return 1; }
+        public void setId(Integer id) {}
+        @Column(name = "FIRST_VALUE")
+        public String getFirst() { return first; }
+        public void setFirst(String value) { first = value; }
+        @Column(name = "SECOND_VALUE")
+        public String getSecond() { return second; }
+        public void setSecond(String value) { second = value; }
+    }
+
+    private static final class StringForm extends AbstractBaseController<StringBean> {
+        final FXEntity<StringBean> entity = new FXEntity<>(new StringBean());
+        final JInvTextField first = new JInvTextField();
+        final JInvTextField second = new JInvTextField();
+        final VBox root = new VBox(first, second);
+        boolean selected = true;
+
+        StringForm() {
+            first.setFieldName("first");
+            second.setFieldName("second");
+        }
+
+        @Override protected boolean isManagedBindingEnabled() { return true; }
+        @Override protected boolean usesValidatedStringEditor(JInvTextField editor) { return selected; }
+        @Override public Parent getContentPane() { return root; }
+        @Override public FXEntity<StringBean> getFXEntity() { return entity; }
+        @Override public ru.inversion.tc.TaskContext getTaskContext() { return null; }
+        void bind() throws Exception { bindControls(); }
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static void verifyValidatedStringBinding() throws Exception {
+        var form = new StringForm();
+        form.entity.getBaseEntity().setSecond("t\tw\no\r");
+        form.bind();
+        var model = form.entity.<String>getProperty("first");
+        check(model instanceof ForeProperty && model.getValue() == null && "".equals(form.first.getText()),
+                "canonical empty initial model and ordinary editor projection");
+        check("two".equals(form.second.getText()), "distinct participating item has its own projection");
+        check("two".equals(form.entity.getInitialValue("second")), "initial snapshot uses the stock canonical value");
+        var changes = new int[1];
+        model.addListener((observable, before, after) -> changes[0]++);
+        var typed = (ForeProperty<String>) model;
+        check(!typed.tryApplyValue(1), "wrong type is explicitly rejected");
+        try {
+            ((javafx.beans.property.Property) model).setValue(1);
+            throw new AssertionError("Raw wrong type was accepted");
+        } catch (IllegalArgumentException expected) {
+            check(model.getValue() == null && changes[0] == 0, "raw setValue rejection preserves notifications");
+        }
+        form.first.setText("editor");
+        check("editor".equals(model.getValue()), "ordinary editor projects to technical model");
+        form.first.clear();
+        check(model.getValue() == null, "clearing the editor projects canonical null");
+        model.setValue("model");
+        check("model".equals(form.first.getText()), "technical model projects to stock editor");
+        model.setValue("");
+        check(model.getValue() == null && "".equals(form.first.getText()), "empty model write projects null");
+        var observed = new java.util.ArrayList<String>();
+        model.addListener((observable, before, after) -> observed.add(after));
+        var discarded = new StringBuilder();
+        for (char c = 0; c < 32; c++) {
+            discarded.append(c);
+        }
+        discarded.append((char) 127);
+        String controls = discarded.toString();
+        String visible = " A" + (char) 128 + (char) 159 + "é😀 ";
+        form.first.setText(controls + visible + controls);
+        check(visible.equals(form.first.getText()) && visible.equals(model.getValue()),
+                "stock editor removes exact character domain and preserves spaces and C1");
+        check(observed.equals(java.util.List.of(visible)), "editor publishes canonical content once");
+        typed.set(controls + visible);
+        typed.applyValue(visible + controls);
+        check(typed.tryApplyValue(controls + visible) && observed.size() == 1,
+                "set, apply and tryApply are no-ops for equal canonical content");
+        form.entity.setValue("first", "a\nb\rc\td");
+        check("abcd".equals(form.first.getText()) && observed.equals(java.util.List.of(visible, "abcd")),
+                "FXEntity publishes the canonical single-line candidate once");
+        model.setValue(controls);
+        check(model.getValue() == null && "".equals(form.first.getText()) && observed.size() == 3 &&
+                        observed.get(2) == null, "normalized-empty raw write projects null once");
+        form.bind();
+        check(model == form.entity.<String>getProperty("first"), "idempotent bind preserves property identity");
+        form.selected = false;
+        try {
+            form.bind();
+            throw new AssertionError("Live validated link was replaced by the legacy route");
+        } catch (Exception expected) {
+            check(expected.getCause() instanceof IllegalStateException &&
+                            expected.getCause().getMessage().contains("validated attachment"),
+                    "dropping opt-in cannot replace a live validated link");
+        }
+        form.selected = true;
+        var unsupported = new StringForm();
+        var typedEditor = new JInvIntegerField();
+        typedEditor.setFieldName("first");
+        unsupported.root.getChildren().setAll(typedEditor);
+        try {
+            unsupported.bind();
+            throw new AssertionError("Explicitly selected typed field was enrolled");
+        } catch (Exception expected) {
+            check(expected.getCause() instanceof IllegalArgumentException,
+                    "explicitly selected typed editor fails closed");
+        }
+        form.root.getChildren().remove(form.first);
+        form.bind();
+        model.setValue("detached");
+        check("".equals(form.first.getText()), "removed ordinary editor stops receiving writes");
+        form.root.getChildren().add(form.first);
+        form.bind();
+        check("detached".equals(form.first.getText()), "reattach projects the same model property");
+        form.second.setFieldName("first");
+        try {
+            form.bind();
+            throw new AssertionError("Duplicate selected item was attached");
+        } catch (Exception expected) {
+            check(expected.getCause() instanceof IllegalStateException, "duplicate selected item fails closed");
+        }
+        var legacy = new StringForm();
+        legacy.selected = false;
+        legacy.bind();
+        check(!(legacy.entity.getProperty("first") instanceof ForeProperty), "legacy keeps original property type");
+
+        var preExposed = new StringForm();
+        var legacyProperty = preExposed.entity.getProperty("first");
+        try {
+            preExposed.bind();
+            throw new AssertionError("Previously exposed property was enrolled");
+        } catch (Exception expected) {
+            check(legacyProperty == preExposed.entity.getProperty("first"), "failed enrollment keeps exposed property identity");
+        }
+
+        var divergent = new StringForm();
+        divergent.second.setCaseSensitiveMode(ru.inversion.db.entity.RegisterEnum.UPPER_CASE);
+        try {
+            divergent.bind();
+            throw new AssertionError("Divergent initial projection was enrolled");
+        } catch (Exception expected) {
+            check(expected.getCause() instanceof IllegalArgumentException, "divergent stock case projection fails closed");
+        }
+        var secondModel = divergent.entity.<String>getProperty("second");
+        divergent.second.setText("unlinked");
+        check("two".equals(secondModel.getValue()), "failed projection releases the exact JavaFX pair");
+        divergent.second.setCaseSensitiveMode(ru.inversion.db.entity.RegisterEnum.UNKNOWN_CASE);
+        // The rejected control never enrolled, so use a fresh form after
+        // explicitly exposing its legacy model property above.
+        divergent = new StringForm();
+        divergent.bind();
+        check("two".equals(divergent.second.getText()), "retry after correcting projection acquires the same property");
+
+        var caseForm = new StringForm();
+        caseForm.bind();
+        var caseModel = caseForm.entity.<String>getProperty("first");
+        caseForm.first.setText("editor");
+        caseForm.first.setCaseSensitiveMode(ru.inversion.db.entity.RegisterEnum.UPPER_CASE);
+        caseForm.first.setText("unsupported");
+        check("editor".equals(caseModel.getValue()), "case change invalidates before editor writes");
+        caseForm.first.setCaseSensitiveMode(ru.inversion.db.entity.RegisterEnum.UNKNOWN_CASE);
+        caseForm.bind();
+        check("editor".equals(caseForm.first.getText()), "supported configuration can rebind after invalidation");
+
+        var replacement = new StringForm();
+        replacement.bind();
+        var replacementModel = replacement.entity.<String>getProperty("second");
+        var stock = (ru.inversion.fx.form.controls.textfield.impl.CaseSensitiveFormatter)
+                replacement.second.getTextFormatter();
+        replacement.second.setTextFormatter(new javafx.scene.control.TextFormatter<>(
+                new javafx.util.converter.DefaultStringConverter(), "replacement"));
+        check("two".equals(replacementModel.getValue()), "replacement cannot publish its initial value");
+        replacement.second.setTextFormatter(stock);
+        replacement.bind();
+        stock.setInnerTextFormatter(new javafx.scene.control.TextFormatter<String>(change -> {
+            change.setText("filtered");
+            return change;
+        }));
+        replacement.second.setText("unsupported");
+        check("two".equals(replacementModel.getValue()), "inner formatter invalidates before editor writes");
+
+        var reentrant = new StringForm();
+        reentrant.second.textProperty().addListener((observable, before, after) -> {
+            if ("two".equals(after)) {
+                try {
+                    reentrant.bind();
+                    throw new AssertionError("Unexpected successful reentrant bind");
+                } catch (IllegalStateException expected) {
+                    check("Reentrant managed binding".equals(expected.getMessage()), "reject reentrant installation");
+                } catch (Exception failure) {
+                    throw new AssertionError(failure);
+                }
+            }
+        });
+        reentrant.bind();
+        check("two".equals(reentrant.second.getText()), "outer installation remains attached after nested rejection");
+    }
+
+    private static void verifyValidatedStringWhitespace() throws Exception {
+        OfflineApp.install();
+        Platform.setImplicitExit(false);
+        var form = new StringForm();
+        form.bind();
+        var stage = new Stage();
+        stage.setTitle("FP-014B stock String whitespace");
+        stage.setScene(new Scene(form.root, 360, 140));
+        var result = new CompletableFuture<Void>();
+        var timer = new javafx.animation.AnimationTimer() {
+            long start;
+            boolean traversed;
+
+            @Override
+            public void handle(long now) {
+                if (start == 0) {
+                    start = now;
+                }
+                try {
+                    if (now - start > 3_000_000_000L) {
+                        throw new AssertionError("Focus sequence incomplete, window=" + stage.isFocused() +
+                                ", first=" + form.first.isFocused() + ", second=" + form.second.isFocused());
+                    }
+                    if (!traversed && stage.isFocused() && form.first.isFocused()) {
+                        form.first.setText("  keep spaces across focus loss  ");
+                        check("  keep spaces across focus loss  ".equals(form.entity.getValue("first")),
+                                "focused editor publishes leading and trailing spaces");
+                        form.second.setText("   ");
+                        check("   ".equals(form.entity.getValue("second")), "all-space value is distinct from null");
+                        traversed = true;
+                        var tab = javafx.scene.input.KeyCode.TAB;
+                        form.first.fireEvent(new javafx.scene.input.KeyEvent(
+                                javafx.scene.input.KeyEvent.KEY_PRESSED, "", "", tab, false, false, false, false));
+                    } else if (traversed && stage.isFocused() && form.second.isFocused() && !form.first.isFocused()) {
+                        check("  keep spaces across focus loss  ".equals(form.first.getText()) &&
+                                        form.first.getText().equals(form.entity.getValue("first")),
+                                "actual focus loss preserves editor and model spaces");
+                        check("   ".equals(form.second.getText()), "focus transfer preserves the all-space value");
+                        form.second.clear();
+                        check(form.entity.getValue("second") == null, "empty text canonicalizes to null");
+                        stop();
+                        stage.hide();
+                        result.complete(null);
+                    }
+                } catch (Throwable failure) {
+                    stop();
+                    stage.hide();
+                    result.completeExceptionally(failure);
+                }
+            }
+        };
+        stage.show();
+        timer.start();
+        whitespaceResult = result;
+    }
+
+    private static CompletableFuture<Void> whitespaceResult;
 
     private static void verifyLegacyRoute() throws Exception {
         var editor = new JInvIntegerField() {
@@ -567,7 +828,12 @@ public final class ManagedBinderSmoke {
             if (args.length == 1 && "focus-reuse".equals(args[0])) {
                 return null;
             }
-            if (args.length == 1 && args[0].startsWith("r0")) {
+            if (args.length == 1 && "fp014b-whitespace".equals(args[0])) {
+                verifyValidatedStringWhitespace();
+            } else if (args.length == 1 && "fp014b".equals(args[0])) {
+                OfflineApp.install();
+                verifyValidatedStringBinding();
+            } else if (args.length == 1 && args[0].startsWith("r0")) {
                 OfflineApp.install();
                 switch (args[0]) {
                     case "r01" -> verifyLegacyRoute();
@@ -584,6 +850,9 @@ public final class ManagedBinderSmoke {
         try {
             Platform.startup(() -> Platform.runLater(task));
             task.get(15, TimeUnit.SECONDS);
+            if (whitespaceResult != null) {
+                whitespaceResult.get(10, TimeUnit.SECONDS);
+            }
             if (args.length == 1 && "focus-reuse".equals(args[0])) {
                 verifyFocusReuse();
             }

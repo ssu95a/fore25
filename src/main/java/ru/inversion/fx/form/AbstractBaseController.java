@@ -1540,6 +1540,11 @@ public class AbstractBaseController<T> implements Initializable, IFormStateListe
     /** Возвращает фильтр для компонентов, для включения/исключения из байндинга */
     private Binder.ManagedBindings managedBindings;
 
+    /** Selects an ordinary String editor within a form using managed binding. */
+    protected boolean usesValidatedStringEditor(JInvTextField editor) {
+        return false;
+    }
+
     /**
      * Opts into managed direct links. The form must exclusively delegate attachment
      * and removal of each enrolled property pair to Binder.

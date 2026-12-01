@@ -2,6 +2,7 @@ package ru.inversion.fx.form;
 
 import javafx.beans.property.*;
 import ru.inversion.fx.form.property.JInvIntegerProperty;
+import ru.inversion.fx.form.property.ForeProperty;
 import ru.inversion.fx.form.property.JInvLongProperty;
 import ru.inversion.utils.converter.TypeConverter;
 
@@ -13,6 +14,28 @@ import java.math.BigDecimal;
  * @author ssu
  */
 public class JInvPropertyFactory {
+    static Property<String> createValidatedStringProperty(Object bean, String name, String initialValue) {
+        return new ForeProperty<>(bean, name, String.class, initialValue, JInvPropertyFactory::canonicalSingleLine);
+    }
+
+    // TextFieldContent.insert uses JavaFX filterInput with both LF and TAB filtering enabled.
+    static String canonicalSingleLine(String value) {
+        if (value == null || value.isEmpty()) {
+            return null;
+        }
+        StringBuilder filtered = null;
+        for (int i = 0; i < value.length(); i++) {
+            char character = value.charAt(i);
+            if (character < ' ' || character == '\u007f') {
+                if (filtered == null) {
+                    filtered = new StringBuilder(value.length()).append(value, 0, i);
+                }
+            } else if (filtered != null) {
+                filtered.append(character);
+            }
+        }
+        return filtered == null ? value : filtered.isEmpty() ? null : filtered.toString();
+    }
 
     /** */
     static public Property createProperty( Object bean, String name, Class<?> typeValue, Object initialValue ) {

@@ -28,7 +28,19 @@ public class FXEntity<T> implements IFXEntity<T> {
         public IEntityProperty<T,?> propertyDescriptor;
         public Object               initialValue;
         public boolean              wasChanged = false;
+        ValidatedString validatedString;
     };
+
+    static final class ValidatedString {
+        final Property<String> property;
+        String accepted;
+        Object owner;
+
+        ValidatedString(Property<String> property) {
+            this.property = property;
+            this.accepted = property.getValue();
+        }
+    }
 
     final private ObjectProperty<T>           baseEntityProperty;
     final private Map<String,Item>            mapProperty = new HashMap<>();
@@ -118,24 +130,49 @@ public class FXEntity<T> implements IFXEntity<T> {
         if( item != null )
             return (Property<V>)item.property;
         
+        return (Property<V>) createItem(name, false).property;
+    }
+
+    ValidatedString prepareValidatedString(String name) {
+        Item item = mapProperty.get(name);
+        if (item == null) {
+            item = createItem(name, true);
+        }
+        if (item.validatedString == null) {
+            throw new IllegalStateException("Property already exposed before validated enrollment: " + name);
+        }
+        return item.validatedString;
+    }
+
+    private Item createItem(String name, boolean validatedString) {
         IEntityProperty<T,?> pd = EntityMetadataFactory.getEntityMetaData( (Class<T>)getBaseEntity().getClass() ).getProperty(name);
         if( pd == null )
             throw new IllegalArgumentException( Tags.PRODUCT_LABEL + "Not found property '" + name + "' for class: " + getBaseEntity().getClass().getName() );
 
         Object initialValue = pd.invokeGetter( getBaseEntity() );
 
-        item = new Item();
+        Item item = new Item();
         item.initialValue       = initialValue;
         item.propertyDescriptor = pd;
-        item.property           = JInvPropertyFactory.createProperty( this, name, pd.getType(), initialValue );
+        if (validatedString) {
+            if (pd.getType() != String.class || pd.isReadOnly()) {
+                throw new IllegalArgumentException("Validated editor requires a writable String descriptor: " + name);
+            }
+            item.validatedString = new ValidatedString(
+                    JInvPropertyFactory.createValidatedStringProperty(this, name, (String) initialValue));
+            item.property = item.validatedString.property;
+            item.initialValue = item.validatedString.accepted;
+        } else {
+            item.property = JInvPropertyFactory.createProperty(this, name, pd.getType(), initialValue);
+        }
         
         mapProperty.put( name, item );
 
         if( listeners != null ) {
-            final Property<V> p = (Property<V>)item.property;
+            final Property<?> p = item.property;
             listeners.forEach( (IFXEntityListener l)->l.onCreateProperty( p ) );
         }
-        return (Property<V>)item.property;
+        return item;
     }
     
     /** */    

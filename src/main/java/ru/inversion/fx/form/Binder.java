@@ -2,6 +2,7 @@ package ru.inversion.fx.form;
 import javafx.beans.Observable;
 import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.Property;
+import javafx.collections.MapChangeListener;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
 import javafx.scene.Node;
@@ -21,6 +22,8 @@ import ru.inversion.fx.form.controls.*;
 import ru.inversion.fx.form.controls.IValidatableControl.RequiredStateEnum;
 import ru.inversion.fx.form.controls.choicebox.DSChoiceBoxAdapter;
 import ru.inversion.fx.form.controls.combobox.DSComboBoxAdapter;
+import ru.inversion.fx.form.controls.textfield.impl.CaseSensitiveFormatter;
+import ru.inversion.db.entity.RegisterEnum;
 import ru.inversion.fx.form.lov.AbstractLovBase;
 import ru.inversion.fx.form.lov.JInvEntityLov;
 import ru.inversion.fx.form.valid.*;
@@ -120,6 +123,15 @@ public class Binder {
         private boolean retired;
 
         boolean bind(AbstractBaseController<?> controller, IFXEntity<?> entity, Node node) {
+            if (node instanceof JInvTextField editor) {
+                if (controller.usesValidatedStringEditor(editor)) {
+                    return bindValidatedString(controller, entity, editor);
+                }
+                DirectLink existing = links.get(editor);
+                if (existing != null && existing.validatedOwner != null) {
+                    throw new IllegalStateException("Cannot replace a validated attachment with a legacy route");
+                }
+            }
             if (!(node instanceof JInvValueField<?> field)) {
                 return false;
             }
@@ -172,6 +184,49 @@ public class Binder {
                 validators.add(new LengthValidator(descriptor.getLength()));
             }
             DirectLink next = new DirectLink(field, endpoint, model, descriptor, controller.getValidMan(), validators);
+            return install(field, previous, next);
+        }
+
+        private boolean bindValidatedString(AbstractBaseController<?> controller, IFXEntity<?> entity,
+                                            JInvTextField editor) {
+            String name = Controls.getFieldNameFromControl(editor);
+            ValidMan manager = controller.getValidMan();
+            if (!(entity instanceof FXEntity<?> concrete) || manager == null ||
+                    editor.getClass() != JInvTextField.class || S.isNullOrEmpty(name) ||
+                    editor.getLOV() != null || S.isNotNullOrEmpty(editor.getLovClassName()) ||
+                    !supportsStringProjection(editor) ||
+                    editor.textProperty().isBound() || editor.getProperties().containsKey(LEGACY_VALUE_LINK)) {
+                throw new IllegalArgumentException("Unsupported validated String editor: " + name);
+            }
+            FXEntity.ValidatedString selected = concrete.prepareValidatedString(name);
+            DirectLink previous = links.get(editor);
+            if (previous != null && previous.validatedOwner == null) {
+                links.remove(editor);
+                previous = null;
+            }
+            if (previous != null && previous.validatedString == selected) {
+                return true;
+            }
+            if (selected.owner != null || selected.property.isBound()) {
+                throw new IllegalStateException("Validated String property already owned or bound: " + name);
+            }
+            IEntityProperty descriptor = concrete.getPropertyDescriptor(name);
+            if (descriptor.getAnnotation(CheckPattern.class) != null ||
+                    descriptor.getAnnotation(CheckPatterns.class) != null) {
+                throw new IllegalArgumentException("CheckPattern is outside validated String enrollment: " + name);
+            }
+            List<Validator> validators = new ArrayList<>(getInternalValidatorsFromControl(editor));
+            if (descriptor.getLength() > 0) {
+                validators.add(new LengthValidator(descriptor.getLength()));
+            }
+            DirectLink next = new DirectLink(editor, editor.textProperty(), selected.property,
+                    descriptor, manager, validators);
+            next.validatedString = selected;
+            next.releaseInvalidatedLink = () -> links.remove(editor, next);
+            return install(editor, previous, next);
+        }
+
+        private boolean install(Control field, DirectLink previous, DirectLink next) {
             if (previous != null) {
                 previous.detach();
                 links.remove(field);
@@ -251,7 +306,7 @@ public class Binder {
     }
 
     private static final class DirectLink {
-        private final JInvValueField<?> field;
+        private final Control field;
         private final Property<?> endpoint;
         private final Property<?> model;
         private final IEntityProperty descriptor;
@@ -261,8 +316,12 @@ public class Binder {
         private ChangeListener<RequiredStateEnum> requiredListener;
         private Runnable releaseValidators;
         private boolean linked;
+        private FXEntity.ValidatedString validatedString;
+        private Object validatedOwner;
+        private StringProjection stringProjection;
+        private Runnable releaseInvalidatedLink;
 
-        DirectLink(JInvValueField<?> field, Property<?> endpoint, Property<?> model, IEntityProperty descriptor,
+        DirectLink(Control field, Property<?> endpoint, Property<?> model, IEntityProperty descriptor,
                    ValidMan manager, List<Validator> validators) {
             this.field = field;
             this.endpoint = endpoint;
@@ -275,14 +334,29 @@ public class Binder {
         @SuppressWarnings({"rawtypes", "unchecked"})
         void attach() {
             try {
-                ((Property) endpoint).bindBidirectional(model);
-                linked = true;
+                if (validatedString == null) {
+                    ((Property) endpoint).bindBidirectional(model);
+                    linked = true;
+                } else {
+                    if (validatedString.owner != null) {
+                        throw new IllegalStateException("Validated String property already owned");
+                    }
+                    validatedOwner = new Object();
+                    validatedString.owner = validatedOwner;
+                    stringProjection = new StringProjection((JInvTextField) field, validatedString.property, this::invalidate);
+                    stringProjection.attach();
+                }
                 if (manager != null) {
-                    requiredState = field.requiredStateProperty();
+                    requiredState = field instanceof JInvTextField editor
+                            ? editor.requiredStateProperty()
+                            : ((JInvValueField<?>) field).requiredStateProperty();
                     updateRequired(requiredState.get());
                     requiredListener = (observable, previous, state) -> updateRequired(state);
                     requiredState.addListener(requiredListener);
                     releaseValidators = manager.registerBinderValidators(field, validators);
+                }
+                if (validatedString != null && validatedOwner == null) {
+                    throw new IllegalStateException("Validated editor was invalidated during registration");
                 }
             } catch (RuntimeException | Error failure) {
                 try {
@@ -299,8 +373,21 @@ public class Binder {
                     (state == RequiredStateEnum.MODEL && descriptor.isRequired()));
         }
 
+        private void invalidate() {
+            releaseInvalidatedLink.run();
+            detach();
+        }
+
         @SuppressWarnings({"rawtypes", "unchecked"})
         void detach() {
+            if (validatedOwner != null && validatedString.owner == validatedOwner) {
+                validatedString.owner = null;
+            }
+            validatedOwner = null;
+            if (stringProjection != null) {
+                stringProjection.close();
+                stringProjection = null;
+            }
             try {
                 if (requiredState != null) {
                     if (requiredListener != null) {
@@ -338,7 +425,7 @@ public class Binder {
         } else if (node instanceof CheckBox) {
             bindCheckBox(formController, fxEntity, (CheckBox) node);
         } else if (node instanceof TextInputControl) {
-            bindTextField(formController, fxEntity, (TextInputControl) node);
+            bindTextField(formController, fxEntity, (TextInputControl) node, managedForm);
         } else if (node instanceof JInvComboBox) {
             bindComboBox( formController, fxEntity, (JInvComboBox) node );
         } else if (node instanceof JInvChoiceBox) {
@@ -370,6 +457,100 @@ public class Binder {
     }
 
     /** */
+    private static boolean supportsStringProjection(JInvTextField editor) {
+        return editor.getCaseSensitiveMode() == RegisterEnum.UNKNOWN_CASE &&
+                editor.getTextFormatter() instanceof CaseSensitiveFormatter formatter &&
+                formatter.getInnerTextFormatter() == null;
+    }
+
+    /**
+     * TextInputControl can project a replacement formatter's value before firing
+     * formatter listeners. Check eligibility at the text-to-model write itself.
+     */
+    private static final class StringProjection {
+        private final JInvTextField editor;
+        private final Property<String> model;
+        private final CaseSensitiveFormatter formatter;
+        private final Runnable invalidate;
+        private final ChangeListener<String> editorListener;
+        private final ChangeListener<String> modelListener;
+        private final javafx.beans.InvalidationListener formatterListener;
+        private final MapChangeListener<Object, Object> caseListener;
+        private Runnable releaseInnerFormatter;
+        private boolean projecting;
+        private boolean active;
+
+        StringProjection(JInvTextField editor, Property<String> model, Runnable invalidate) {
+            this.editor = editor;
+            this.model = model;
+            this.invalidate = invalidate;
+            formatter = (CaseSensitiveFormatter) editor.getTextFormatter();
+            editorListener = (obs, oldValue, value) -> fromEditor(value);
+            modelListener = (obs, oldValue, value) -> project(value);
+            formatterListener = obs -> checkEligibility();
+            caseListener = change -> {
+                if (JInvTextField.CONTROL_CASE_SENSITIVE_MODE.equals(change.getKey())) {
+                    checkEligibility();
+                }
+            };
+        }
+
+        void attach() {
+            active = true;
+            project(model.getValue());
+            if (!active) {
+                throw new IllegalStateException("Editor changed initial String projection");
+            }
+            editor.textProperty().addListener(editorListener);
+            model.addListener(modelListener);
+            editor.textFormatterProperty().addListener(formatterListener);
+            editor.getProperties().addListener(caseListener);
+            releaseInnerFormatter = formatter.observeInnerFormatter(this::checkEligibility);
+        }
+
+        private boolean checkEligibility() {
+            if (active && (editor.getTextFormatter() != formatter || !supportsStringProjection(editor))) {
+                invalidate.run();
+            }
+            return active;
+        }
+
+        private void fromEditor(String value) {
+            if (checkEligibility() && !projecting) {
+                model.setValue(value == null || value.isEmpty() ? null : value);
+            }
+        }
+
+        private void project(String value) {
+            if (!checkEligibility() || projecting) {
+                return;
+            }
+            String text = value == null ? "" : value;
+            projecting = true;
+            try {
+                editor.setText(text);
+                if (checkEligibility() && (!Objects.equals(text, editor.getText()) ||
+                        !Objects.equals(value, model.getValue()))) {
+                    invalidate.run();
+                }
+            } finally {
+                projecting = false;
+            }
+        }
+
+        void close() {
+            active = false;
+            editor.textProperty().removeListener(editorListener);
+            model.removeListener(modelListener);
+            editor.textFormatterProperty().removeListener(formatterListener);
+            editor.getProperties().removeListener(caseListener);
+            if (releaseInnerFormatter != null) {
+                releaseInnerFormatter.run();
+                releaseInnerFormatter = null;
+            }
+        }
+    }
+
     static final private class TFSCnv extends StringConverter< Object > {
 
         static final private TFSCnv instance = new TFSCnv();
@@ -390,13 +571,16 @@ public class Binder {
     }
 
     /** */
-    private static <P> void bindTextField( AbstractBaseController<P> ctrl, IFXEntity<P> fxEntity, TextInputControl control ) throws Exception
+    private static <P> void bindTextField( AbstractBaseController<P> ctrl, IFXEntity<P> fxEntity, TextInputControl control, boolean managedForm ) throws Exception
     {
         final String fieldName = Controls.getFieldNameFromControl(control);
 
         if( !S.isNullOrEmpty(fieldName) )
         {
             control.textProperty().bindBidirectional( fxEntity.getProperty(fieldName), TFSCnv.instance );
+            if (managedForm && control instanceof JInvTextField) {
+                control.getProperties().put(ManagedBindings.LEGACY_VALUE_LINK, true);
+            }
 
             if( control instanceof ILovValueControl )
                 generateLov( (ILovValueControl)control, ctrl.getTaskContext() );
