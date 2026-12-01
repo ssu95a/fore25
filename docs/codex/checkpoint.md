@@ -1,13 +1,13 @@
 # Fore25 operational checkpoint
 
-FP-014A design received and reviewed; decisions proposed, not yet approved. Architect owns this reviewed snapshot.
+FP-014 implementation package authorized by user on 2026-12-01. Architect owns this reviewed snapshot.
 VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN = not independently established.
 
 ## Production and mailbox
 - Repository: ssu95a/fore25; local Windows checkout D:\Java\Projects\fore25; remote origin (https://github.com/ssu95a/fore25.git).
 - Production branch: migration/java25-correctness; remote SHA VERIFIED b91d23e7b3d36450fc5027cf75cd3a216d2b075b.
-- Mailbox branch: agent/codex-mailbox; last reviewed Reply commit 65d7d679b7d3c1222387399dd93281186df02090; containing commit is the architect design review.
-- Active package: FP-014A DESIGN COMPLETE / STOP for architect decisions. Codex writer turn relinquished. No production edits or shown tests authorized. Binder CLOSED / PUBLISHED; source review accepted in scope, functional gates passed (REPORTED), remote publication VERIFIED.
+- Mailbox branch: agent/codex-mailbox; last reviewed Reply commit 65d7d679b7d3c1222387399dd93281186df02090; containing commit is the implementation authorization.
+- Active package: FP-014B–E / FP-015, implementation AUTHORIZED; execution not yet confirmed. Codex writer turn after publication. No shown tests until explicit current desktop release; no production push. Binder CLOSED / PUBLISHED; source review accepted in scope, functional gates passed (REPORTED), remote publication VERIFIED.
 - Local HEAD b91d23e7b3d36450fc5027cf75cd3a216d2b075b, clean/aligned, no unpublished production commits (REPORTED at publication). Current local tree not independently inspected.
 
 ## Published Binder package
@@ -20,7 +20,7 @@ VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN 
 
 ## Deferred / next architecture decisions
 - Narrow BND-005 retirement shutdown timeout (13 assertions PASS, forced child -1, runner 1, timeout); cause UNKNOWN. ThreadPoolManager investigation separate, no blanket waiver.
-- Managed mapped links, adapter replacement/detach, external IDataSet duplicate behavior and legacy ListView cutover not completed. CTRL-201 ListView deferred; FP-014A design activated, production implementation not authorized; FP-015 later; FP-010 cancelled. Action Phase III closed.
+- Managed mapped links, adapter replacement/detach, external IDataSet duplicate behavior and legacy ListView cutover not completed. CTRL-201 ListView deferred; FP-014 implementation activated in bounded String/local-only scope; FP-015 later; FP-010 cancelled. Action Phase III closed.
 - Architectural FP research and accepted contracts preserved in prior Handoff and historic decisions. Use actual Binder attachment identity, not fieldName alone; ValidMan owns validation/acceptance/calculation chain; FXEntity owns tech/accepted values; Control behavior, Skin presentation; no generic engine or per-control overhead by default. No production FP acceptance implementation yet.
 - CTX-001 complete: exact context remaining UNKNOWN; no compaction or deletion performed, compact resume point retained.
 - BND-006E explicit desktop release not established before shown gates; recorded protocol lapse. Require explicit current release plus actual focused preflight before future shown groups.
@@ -31,5 +31,12 @@ VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN 
 - Proposed user decisions: String/null only, empty canonical null; expected technical rejection leaves prior value, business rejection leaves accepted unchanged and may retain pending candidate for correction (confirm). First consumer local-only; fail closed at DAO entry for configured validated Items, preserve existing transaction ownership; DAO/snapshot completion separate. Reject changed active-link reentry before mutation; equal accepted calculation no-op only if technically valid; nested failures latch and block save until explicit successful recovery/reload, no arbitrary side-effect rollback. These policies are proposed, not approved. Do not equate acceptance with persisted snapshot.
 - Review boundary: design uses exact attachment and proposed API, but runtime integration, reset/rollback and callback failure paths are not yet proven. Require tests of ordinary stock formatter/trim, null vs empty, actual action admission, scoped reads and failure cleanup. New shown tests require explicit desktop release.
 
+## Approved FP-014 policies
+- String/null only, empty canonical null; technical rejection preserves previous value, business rejection preserves accepted and may retain pending candidate. Legacy default unchanged.
+- First consumer local-only, DAO activation fail closed before side effects; accepted and initial distinct. No transaction redesign.
+- Changed active-link reentry rejected before mutation; nested failure latches and blocks save/replay until successful explicit recovery. Equal accepted no-op only with valid technical/business state.
+- Prefer ordinary JavaFX binding; justify any scoped bridge listeners. No universal conversion, extra accepted observable or generic chain engine.
+- Implementation stages B property/attachment, C validation/acceptance/calculation, D local persistence/recovery, E/FP-015 cumulative integration and gates. Local commits only, independent final review and separate push approval. Desktop release not confirmed.
+
 ## Next action
-Await user approval of proposed first-slice policies. Then authorize bounded FP-014 implementation in staged slices, preserving legacy default, actual attachment identity and previous evidence. No production implementation or new GUI execution authorized yet. 
+Execute approved FP-014 implementation package in inbox, starting FP-014B on exact clean baseline. Continue safe successful offline stages autonomously; explicit desktop release required before shown tests. STOP at genuine failure or final architect review; no production push. 
