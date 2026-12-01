@@ -1,13 +1,13 @@
 # Fore25 operational checkpoint
 
-Binder package closed after independently verified publication. Architect owns this reviewed snapshot.
+FP-014A authorized after independently verified Binder publication. Architect owns this reviewed snapshot.
 VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN = not independently established.
 
 ## Production and mailbox
 - Repository: ssu95a/fore25; local Windows checkout D:\Java\Projects\fore25; remote origin (https://github.com/ssu95a/fore25.git).
 - Production branch: migration/java25-correctness; remote SHA VERIFIED b91d23e7b3d36450fc5027cf75cd3a216d2b075b.
-- Mailbox branch: agent/codex-mailbox; last reviewed Reply commit c1176e5848cc3fa4f5aa67cd0f583efc345042f8; containing commit is the completed-package mailbox rotation.
-- Active package: NONE. BND-005 / BND-006A/B/C/D/E CLOSED / PUBLISHED. Source review accepted in scope; functional gates passed (REPORTED); remote publication VERIFIED. Codex relinquished writer turn at final STOP.
+- Mailbox branch: agent/codex-mailbox; last reviewed Reply commit c1176e5848cc3fa4f5aa67cd0f583efc345042f8; containing commit is the FP-014A task authorization.
+- Active package: FP-014A implementation-ready design; AUTHORIZED, execution not yet confirmed. Codex writer turn after publication. No production edits or shown tests authorized. Binder CLOSED / PUBLISHED; source review accepted in scope, functional gates passed (REPORTED), remote publication VERIFIED.
 - Local HEAD b91d23e7b3d36450fc5027cf75cd3a216d2b075b, clean/aligned, no unpublished production commits (REPORTED at publication). Current local tree not independently inspected.
 
 ## Published Binder package
@@ -20,10 +20,10 @@ VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN 
 
 ## Deferred / next architecture decisions
 - Narrow BND-005 retirement shutdown timeout (13 assertions PASS, forced child -1, runner 1, timeout); cause UNKNOWN. ThreadPoolManager investigation separate, no blanket waiver.
-- Managed mapped links, adapter replacement/detach, external IDataSet duplicate behavior and legacy ListView cutover not completed. CTRL-201 ListView and FP-014 acceptance/calculation vertical slice design-only, not activated; FP-015 later; FP-010 cancelled. Action Phase III closed.
+- Managed mapped links, adapter replacement/detach, external IDataSet duplicate behavior and legacy ListView cutover not completed. CTRL-201 ListView deferred; FP-014A design activated, production implementation not authorized; FP-015 later; FP-010 cancelled. Action Phase III closed.
 - Architectural FP research and accepted contracts preserved in prior Handoff and historic decisions. Use actual Binder attachment identity, not fieldName alone; ValidMan owns validation/acceptance/calculation chain; FXEntity owns tech/accepted values; Control behavior, Skin presentation; no generic engine or per-control overhead by default. No production FP acceptance implementation yet.
 - CTX-001 complete: exact context remaining UNKNOWN; no compaction or deletion performed, compact resume point retained.
 - BND-006E explicit desktop release not established before shown gates; recorded protocol lapse. Require explicit current release plus actual focused preflight before future shown groups.
 
 ## Next action
-Await user/architect selection and authorization of next package. Recommend FP-014 design review of minimal opt-in acceptance slice on actual Binder attachment, or CTRL-201 if prioritized. Do not execute new tests or production work on historical instructions. No active assignment. Preserve exact baseline and evidence. 
+Execute [FP-014A](inbox.md#task-fp-014a--implementation-ready-design-of-the-first-accepted-value-vertical-slice): inspect retained next-package and exact source, produce minimal implementation-ready String acceptance slice with concrete decisions, plan and tests. Narrow external offline research only for new blockers; no repeated closed research. STOP for architect review; production implementation requires separate authorization. Preserve exact baseline and evidence. 
