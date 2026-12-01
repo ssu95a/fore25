@@ -123,3 +123,17 @@ Do not stop after acknowledging or summarizing.
 No additional confirmation is required within the approved scope.
 Continue until completion or a genuine STOP condition.
 Publish actual execution results to outbox.
+
+
+## Decision FP-014B–E / FP-015 — current desktop release (Architect 9)
+
+User explicitly confirmed the desktop is free and authorized all shown GUI tests for the remainder of this approved package. Resume from the exact r01-green candidate and evidence in Reply 2e75fd78ed6e8565b4d144b95cfbb2e201b0fee7. Verify candidate identity. Perform independent actual focused preflight before each shown group and after session changes; STOP if release becomes invalid or preflight fails. No Robot/native physical input or forced focus. No other gate is waived.
+
+Complete remaining B gates, including stock trim, then local B commit and autonomously continue C/D/E/FP-015 per approved contracts. Preserve legacy ABI, evidence and frozen consumers. No intermediate confirmation on routine GREEN; no production push before independent final review and explicit publication approval.
+
+EXECUTE NOW.
+Start executing the approved task immediately.
+Do not stop after acknowledging or summarizing.
+No additional confirmation is required within the approved scope.
+Continue until completion or a genuine STOP condition.
+Publish actual execution results to outbox.

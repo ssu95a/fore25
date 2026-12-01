@@ -6,7 +6,7 @@
 - Repository ssu95a/fore25; Windows D:\Java\Projects\fore25; remote origin (https://github.com/ssu95a/fore25.git).
 - Production migration/java25-correctness HEAD VERIFIED b91d23e7b3d36450fc5027cf75cd3a216d2b075b.
 - Mailbox agent/codex-mailbox; last reviewed Reply snapshot 2e75fd78ed6e8565b4d144b95cfbb2e201b0fee7; containing commit is the compact checkpoint update.
-- FP-014B PARTIAL / STOP awaiting current explicit desktop release. R01 correction and six focused suites PASS (REPORTED); writer turn Architect pending release. C–E / FP-015 gated on B; no local B commit or production push.
+- FP-014B PARTIAL / continuation AUTHORIZED; user explicitly released desktop for remaining shown tests FP-014B–E / FP-015. R01 correction and six focused suites PASS (REPORTED); writer turn Codex. C–E / FP-015 gated on B; no local B commit or production push reported.
 - Local HEAD b91d23e7b3d36450fc5027cf75cd3a216d2b075b (REPORTED), no new commits; dirty candidate in ForeProperty.java (new/untracked), JInvPropertyFactory.java, FXEntity.java, AbstractBaseController.java, Binder.java, CaseSensitiveFormatter.java, ManagedBinderSmoke.java. Local tree not independently inspected. Preserve it; no pull/reset/stash/clean/rebase.
 
 ## Last STOP and evidence
@@ -31,4 +31,4 @@
 - Deferred: transforming editors/general conversion, DAO integration, managed mapped/adapter lifecycle, ListView cutover/CTRL-201, ThreadPoolManager. No repeated closed research. [Protocol](protocol.md), [archive](archive/index.md). Active inbox/outbox preserved exactly; no active package rotation.
 
 ## Next action
-Current explicit desktop release unanswered; no shown trim/preflight run. Obtain release before continuation; require independent actual focused preflight. Evidence target/fp-014b/r01-green: tracked patch SHA-256 01AF20E767540A516803CAE040A5837877096484B0176DAC929E56242C91D505; untracked ForeProperty 1DD2E29E4BD10FFDE9ABB8802E59988C6392596426E3ACC6D586D177F56DAFBA; scoped ABI CSV BC74D1F2EAB09F2EAB6EA9A9B451AD4B3BC64437B1EEC9E8229B7D69EBA0AB96 (REPORTED). After B gates proceed C/D/E/FP-015 autonomously per existing decisions. Independent source review and explicit production push approval remain required.
+Current desktop release explicitly confirmed for remaining package; shown trim/preflight not yet reported. Require independent actual focused preflight before each shown group and after session changes; STOP if release invalidated or preflight fails. Evidence target/fp-014b/r01-green: tracked patch SHA-256 01AF20E767540A516803CAE040A5837877096484B0176DAC929E56242C91D505; untracked ForeProperty 1DD2E29E4BD10FFDE9ABB8802E59988C6392596426E3ACC6D586D177F56DAFBA; scoped ABI CSV BC74D1F2EAB09F2EAB6EA9A9B451AD4B3BC64437B1EEC9E8229B7D69EBA0AB96 (REPORTED). After B gates proceed C/D/E/FP-015 autonomously per existing decisions. Independent source review and explicit production push approval remain required.
