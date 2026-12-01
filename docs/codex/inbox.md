@@ -105,3 +105,21 @@ Do not stop after acknowledging or summarizing.
 No additional confirmation is required within the approved scope.
 Continue until completion or a genuine STOP condition.
 Publish actual execution results to outbox.
+
+
+## Decision FP-014B — scoped R01 correction and continuation (Architect 9)
+
+Reviewed Reply 52f39916a9f4dca553f76cd94683301923d7ed8c. Reported normalization smoke 29 assertions 0/0 is encouraging, not B acceptance; existing R01 RED is a real regression, not a fixture issue. Authorize its narrow correction within the already approved scope (no new user policy).
+
+Verify exact current candidate and preserve the normalize RED, hashes, patch and evidence. Inspect the actual branch/DirectLink ownership and distinguish actual validated attachment from ordinary typed managed direct attachment. JInvValueField inherits JInvTextField; inheritance or presence in links alone is not validated enrollment. Restrict the replacement guard to the actual live validated link, while preserving fail-closed explicitly selected unsupported typed/configuration routes, original typed repeat-bind idempotence, exact pair ownership and legacy defaults. Verify the reported root cause in source; if it differs or needs a wider change, STOP with precise evidence. No weakening tests or broad Binder rewrite.
+
+After correction run existing R01/R02/R03 and managed direct regressions, add targeted typed repeat-bind versus explicitly unsupported selection/actual validated replacement checks as needed, rerun affected normalization/lifetime tests and complete remaining B gates including full ABI and shown trim with current explicit desktop release and independent focused preflight. Keep the approved normalization domain, notification and acceptance semantics. Review minimal normalizer/bridge footprint including legacy formatter instances. Preserve all prior evidence; report new exact hashes/exits and actual source evidence under export rules.
+
+On successful B gates commit locally and continue C/D/E/FP-015 autonomously under prior decisions. No production push, no deferred scope expansion. Do not pause on routine GREEN.
+
+EXECUTE NOW.
+Start executing the approved task immediately.
+Do not stop after acknowledging or summarizing.
+No additional confirmation is required within the approved scope.
+Continue until completion or a genuine STOP condition.
+Publish actual execution results to outbox.
