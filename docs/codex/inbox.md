@@ -86,3 +86,22 @@ Do not stop after acknowledging or summarizing.
 No additional confirmation is required within the approved scope.
 Continue until completion or a genuine STOP condition.
 Publish actual execution results to outbox.
+
+
+## Decision FP-014B — stock String normalization (Architect 9, 02.12.2026)
+
+User explicitly rejects the proposed pre-publication rejection for nonrepresentable single-line String content. Normalization is the intended behavior: ordinary JInvTextField has an implicit text format, just as a masked editor has its own format. Use JInvTextArea when multiline/tab content is required. JInvTextArea is not added to this implementation slice.
+
+1. Resume from the existing dirty B candidate and preserve all previous REDs/evidence. Verify actual local tree, HEAD, patch hashes, ownership and current mailbox before proceeding. No reset/pull/stash/clean/rebase or production push.
+2. Within the approved stock UNKNOWN_CASE route, accept String/null input and normalize using the actual stock single-line text rules (including LF/CR/TAB; establish the exact JavaFX 25 rules from installed source/runtime, including other control characters, trim and canonical empty-to-null). Stock normalization is NOT a technical rejection. Do not guess the rule from LF alone, silently broaden it, or add arbitrary formatter emulation. The prior identity-only restriction is refined to identity on canonical stock values. UPPER_CASE, LOWER_CASE, arbitrary custom/inner transforming filters, LOV and other deferred routes remain excluded; do not expand them under this decision.
+3. For supported writes, the effective canonical candidate must be consistent across live editor and model. Canonicalize before model publication, including initial enrollment, raw Property.set/setValue, applyValue/tryApplyValue and FXEntity.setValue. No transient unnormalized model value, corrective write after notifying, duplicate/spurious change notification, or accepted/raw divergence. Compare effective canonical values for no-op and active-link cycle admission without weakening pending/ERROR/failure guards. User edit retains stock editing/trim timing; do not introduce new eager trimming or cursor behavior. Keep genuine type/configuration errors fail-closed and unchanged prior value/notification semantics for those rejections.
+4. Review the existing guarded bridge, especially replacement ordering, exact owner/token/release, reentry and callback ownership/footprint (including legacy CaseSensitiveFormatter instances). Preserve lifetime eligibility and independent owners. Prefer the smallest scoped solution; ForeProperty remains GUI-independent, no generic binding/formatter engine, no new mandatory state on legacy controls or broad conversion changes. If a minimal safe compatible integration cannot satisfy the contract, STOP with a precise counterexample. Mechanism is delegated within these constraints, not pre-approved by architect.
+5. Preserve old LF RED as historical evidence of divergence, not of invalid input. Add explicit new contract assertions for initial/forward/reverse/raw writes, LF/CR/TAB and exact discovered character domain, mixed and normalized-empty input, same canonical value and notification counts, genuine rejection, stock trim, lifetime unsupported configuration, detach/rebind and default legacy equivalence. Retain all other previous gates. Report actual source rule, test results, exact exits, candidate identities and mechanism; final independent review still requires authorized actual source diff.
+6. On B success, make the separate local B commit and continue autonomously through FP-014C/D/E and FP-015 under previously approved contracts, with local-only persistence and existing ABI/evidence/regression gates. Do not pause after routine GREEN stages. Current explicit desktop release and independent focused preflight are required before shown gates; STOP if not established. No production push before final architect review and explicit user publication approval.
+
+EXECUTE NOW.
+Start executing the approved task immediately.
+Do not stop after acknowledging or summarizing.
+No additional confirmation is required within the approved scope.
+Continue until completion or a genuine STOP condition.
+Publish actual execution results to outbox.
