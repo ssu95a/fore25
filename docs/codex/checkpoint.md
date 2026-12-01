@@ -1,13 +1,13 @@
 # Fore25 operational checkpoint
 
-FP-014A authorized after independently verified Binder publication. Architect owns this reviewed snapshot.
+FP-014A design received and reviewed; decisions proposed, not yet approved. Architect owns this reviewed snapshot.
 VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN = not independently established.
 
 ## Production and mailbox
 - Repository: ssu95a/fore25; local Windows checkout D:\Java\Projects\fore25; remote origin (https://github.com/ssu95a/fore25.git).
 - Production branch: migration/java25-correctness; remote SHA VERIFIED b91d23e7b3d36450fc5027cf75cd3a216d2b075b.
-- Mailbox branch: agent/codex-mailbox; last reviewed Reply commit c1176e5848cc3fa4f5aa67cd0f583efc345042f8; containing commit is the FP-014A task authorization.
-- Active package: FP-014A implementation-ready design; AUTHORIZED, execution not yet confirmed. Codex writer turn after publication. No production edits or shown tests authorized. Binder CLOSED / PUBLISHED; source review accepted in scope, functional gates passed (REPORTED), remote publication VERIFIED.
+- Mailbox branch: agent/codex-mailbox; last reviewed Reply commit 65d7d679b7d3c1222387399dd93281186df02090; containing commit is the architect design review.
+- Active package: FP-014A DESIGN COMPLETE / STOP for architect decisions. Codex writer turn relinquished. No production edits or shown tests authorized. Binder CLOSED / PUBLISHED; source review accepted in scope, functional gates passed (REPORTED), remote publication VERIFIED.
 - Local HEAD b91d23e7b3d36450fc5027cf75cd3a216d2b075b, clean/aligned, no unpublished production commits (REPORTED at publication). Current local tree not independently inspected.
 
 ## Published Binder package
@@ -25,5 +25,11 @@ VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN 
 - CTX-001 complete: exact context remaining UNKNOWN; no compaction or deletion performed, compact resume point retained.
 - BND-006E explicit desktop release not established before shown gates; recorded protocol lapse. Require explicit current release plus actual focused preflight before future shown groups.
 
+## FP-014A review
+- [Design report](https://github.com/ssu95a/fore25/blob/65d7d679b7d3c1222387399dd93281186df02090/docs/codex/evidence/FP-014A/design.md), blob 82e90a84b57e8b2af0bd6abee759197ccff3a8b6; SHA-256 99C85460319A3D14E1A94B7ACF214F80DA0EA562C578063A0AAE115503E7F2BB reported, not independently computed. Codex reports exact clean baseline, retained research/source review, no new probes/builds/GUI/production changes. Design read independently; relevant FXEntity, JInvPropertyFactory, JInvTextField, EntityDBHandler source sections examined at exact production SHA.
+- Proposed first slice: ordinary JInvTextField with exact opt-in String descriptor, actual managed Binder attachment, property prepared before first publication (no property replacement), plain accepted ref, ValidMan scoped operation and live identity, LEGACY default. No general conversion/LOV/mapped/adapter or multiple editors of one Item promised. Proposed bridge uses two scoped listeners for null/empty mapping; require demonstrated need/minimal footprint versus normal JavaFX binding, not a new generic framework. Ordinary stock JInvTextField already has a CaseSensitiveFormatter; do not confuse this with custom projection-altering formatters.
+- Proposed user decisions: String/null only, empty canonical null; expected technical rejection leaves prior value, business rejection leaves accepted unchanged and may retain pending candidate for correction (confirm). First consumer local-only; fail closed at DAO entry for configured validated Items, preserve existing transaction ownership; DAO/snapshot completion separate. Reject changed active-link reentry before mutation; equal accepted calculation no-op only if technically valid; nested failures latch and block save until explicit successful recovery/reload, no arbitrary side-effect rollback. These policies are proposed, not approved. Do not equate acceptance with persisted snapshot.
+- Review boundary: design uses exact attachment and proposed API, but runtime integration, reset/rollback and callback failure paths are not yet proven. Require tests of ordinary stock formatter/trim, null vs empty, actual action admission, scoped reads and failure cleanup. New shown tests require explicit desktop release.
+
 ## Next action
-Execute [FP-014A](inbox.md#task-fp-014a--implementation-ready-design-of-the-first-accepted-value-vertical-slice): inspect retained next-package and exact source, produce minimal implementation-ready String acceptance slice with concrete decisions, plan and tests. Narrow external offline research only for new blockers; no repeated closed research. STOP for architect review; production implementation requires separate authorization. Preserve exact baseline and evidence. 
+Await user approval of proposed first-slice policies. Then authorize bounded FP-014 implementation in staged slices, preserving legacy default, actual attachment identity and previous evidence. No production implementation or new GUI execution authorized yet. 
