@@ -1,13 +1,13 @@
 # Fore25 operational checkpoint
 
-FP-014B stopped on formatter projection divergence, 2026-12-01. Architect owns this reviewed snapshot.
+FP-014B narrowed identity-preserving editor scope approved; continuation authorized. Architect owns this reviewed snapshot.
 VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN = not independently established.
 
 ## Production and mailbox
 - Repository: ssu95a/fore25; local Windows checkout D:\Java\Projects\fore25; remote origin (https://github.com/ssu95a/fore25.git).
 - Production branch: migration/java25-correctness; remote SHA VERIFIED b91d23e7b3d36450fc5027cf75cd3a216d2b075b.
-- Mailbox branch: agent/codex-mailbox; last reviewed Reply commit 1bc0699f9eb769b63efdb0fdfd7d5fbf89dee287; containing commit records architect review of STOP.
-- Active package: FP-014B–E / FP-015; FP-014B PARTIAL / STOP on stock formatter projection divergence. Codex relinquished writer turn. No production push. Desktop release reported by Codex in its session; no shown tests executed. Binder CLOSED / PUBLISHED; source review accepted in scope, functional gates passed (REPORTED), remote publication VERIFIED.
+- Mailbox branch: agent/codex-mailbox; last reviewed Reply commit 1bc0699f9eb769b63efdb0fdfd7d5fbf89dee287; containing commit records approved continuation.
+- Active package: FP-014B–E / FP-015; FP-014B continuation AUTHORIZED after scope decision. Prior projection RED preserved; execution not yet confirmed. Codex writer turn after publication. No production push. Desktop release previously reported by Codex; verify still current before shown gates. Binder CLOSED / PUBLISHED; source review accepted in scope, functional gates passed (REPORTED), remote publication VERIFIED.
 - Local HEAD b91d23e7b3d36450fc5027cf75cd3a216d2b075b (REPORTED), no new commits; uncommitted FP-014B candidate in six files: ForeProperty.java (new), FXEntity.java, JInvPropertyFactory.java, Binder.java, AbstractBaseController.java, ManagedBinderSmoke.java. Preserve candidate and evidence; current local tree not independently inspected.
 
 ## Published Binder package
@@ -42,7 +42,7 @@ VERIFIED = independently checked GitHub state; REPORTED = Codex report; UNKNOWN 
 - [Latest Reply](https://github.com/ssu95a/fore25/blob/1bc0699f9eb769b63efdb0fdfd7d5fbf89dee287/docs/codex/outbox.md): offline test-compile and initial 19 assertions passed; expanded projection probe RED after 18 passes, natural child/runner 1/1, no timeout. Actual stock UPPER_CASE editor-originated normalization reaches model, but lowercase model write diverges from formatted editor during ordinary bidirectional update; reentry suppression prevents reverse propagation. No shown windows, local commit or later stage. Runtime results REPORTED, source candidate not independently reviewed.
 - Evidence target/fp-014b; projection.stderr SHA-256 8FF7435FF13FF530CE52CF986EC4AFABA2C5025FBF8DDB204547DF18CF34BF81; tracked patch D29DE4B8485E4BF2578A1E164B9BE6B72B48425A515D90C96A4494D8F13768F7; new ForeProperty.java 6E870A38C457CB105A8DED6F13C605BCCA8CDFB0C3EF5CE5584EC8CC31A88F30.
 - Independently checked published JInvTextField.getCaseSensitiveMode default UNKNOWN_CASE and CaseSensitiveOperator applies LOWER_CASE/UPPER_CASE on added text; CaseSensitiveFormatter supports an inner formatter. Runtime mutable mode/formatter and other projection changes need explicit treatment. Do not duplicate formatter logic in FXEntity or ForeProperty, assume initial projection guard suffices, or accept silent divergence.
-- Proposed narrow continuation: first slice supports identity-preserving stock formatter (UNKNOWN_CASE without projection-altering inner filter); explicitly exclude nonidentity routes and enforce lifetime eligibility rather than silent legacy fallback. Characterize null/empty, stock identity route, dynamic mode/filter changes and trim before deciding whether narrower scope is viable. Alternatively design a checked Control-owned projection for transforming routes separately. User decision pending; no continuation authorized yet.
+- Proposed narrow continuation: first slice supports identity-preserving stock formatter (UNKNOWN_CASE without projection-altering inner filter); explicitly exclude nonidentity routes and enforce lifetime eligibility rather than silent legacy fallback. Characterize null/empty, stock identity route, dynamic mode/filter changes and trim before deciding whether narrower scope is viable. Alternatively design a checked Control-owned projection for transforming routes separately. User approved identity-preserving scope; narrow continuation now authorized. Transforming routes deferred.
 
 ## Next action
-Await decision on FP-014B scope/projection policy. Preserve uncommitted candidate, original RED and prior evidence. Do not start C/D/E or FP-015 until B correctness resolved. No production push. 
+Execute approved FP-014B continuation: verify retained candidate, enforce identity-preserving editor eligibility over attachment lifetime, prove focused gates. Continue C/D/E and FP-015 autonomously after successful B; preserve all prior evidence and strict STOP rules. No production push. 

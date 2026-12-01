@@ -67,3 +67,22 @@ Do not stop after acknowledging or summarizing.
 No additional confirmation is required within the approved scope.
 Continue until completion or a genuine STOP condition.
 Publish actual execution results to outbox.
+
+
+## Decision FP-014B — identity-preserving String editor scope; resume approved package
+
+APPROVED by user. Resolve the specific formatter projection STOP reported at 1bc0699f9eb769b63efdb0fdfd7d5fbf89dee287. Narrow the first validated String editor slice, not the existing legacy control contract. The previously approved FP-014B–E / FP-015 package continues after B passes. No general transforming projection implementation is authorized.
+
+1. Verify live production and local branch HEAD b91d23e7b3d36450fc5027cf75cd3a216d2b075b, exact expected uncommitted six-file FP-014B candidate, retained tracked patch SHA-256 D29DE4B8485E4BF2578A1E164B9BE6B72B48425A515D90C96A4494D8F13768F7 and new ForeProperty.java SHA-256 6E870A38C457CB105A8DED6F13C605BCCA8CDFB0C3EF5CE5584EC8CC31A88F30; preserve original RED projection evidence under target/fp-014b. STOP on unexplained divergence. No reset, pull, clean, replacement of prior work or dependency changes.
+2. First slice supports ordinary stock JInvTextField with UNKNOWN_CASE, no projection-altering inner filter/custom formatter, and the already approved nullable String descriptor and actual managed attachment constraints. UPPER_CASE, LOWER_CASE and arbitrary transforming filters are explicitly out of scope. An explicitly selected unsupported route must fail closed, not silently use legacy binding. Existing legacy/non-opted-in controls keep their current behavior. No case-conversion logic in FXEntity or ForeProperty.
+3. Enforce eligibility throughout attachment lifetime, not just initial bind. Characterize actual stock case-mode setter, formatter replacement and mutable inner formatter, including configuration changes after attachment and rebind. Choose the smallest safe enforcement: prevent unsupported configuration while attached if possible, otherwise explicitly invalidate affected attachment/admission and prevent unsupported writes or acceptance; preserve independent owners and exact release semantics. Do not silently leave a divergent live managed pair. Do not claim a check at acceptance alone prevents earlier technical divergence. Prefer ordinary JavaFX binding for supported identity projection, retain approved null/empty canonicalization and existing trim behavior. If lifetime enforcement is not possible with a minimal compatible design, STOP with precise counterexample rather than adding a broad observer/formatter framework. No new mandatory state on legacy controls.
+4. Preserve RED for transforming route as evidence of the unsupported behavior; prove supported identity route, both null/empty directions, initial projection, programmatic/raw writes, stock trim, dynamic unsupported-mode/filter rejection or safe invalidation, detach/rebind, no stale owner and default legacy equivalence. Do not weaken existing correctness assertions or relabel historical RED as PASS. Verify source/ABI and exact evidence per original package.
+5. On successful B gates create separate local commit and proceed autonomously with C validation/acceptance/calculation, D local persistence/recovery, E and FP-015 under previously approved policies. No DAO integration, general conversion, CTRL-201, ThreadPoolManager or mapped-route expansion. No production push before independent final review and explicit approval. Codex reports prior explicit desktop release in its session; before shown gates ensure that release is still current and actual independent preflight passes. If current release is uncertain, STOP before shown execution. No physical input or forced focus.
+6. Compact incremental Reply with exact changes, enforcement mechanism, scope, focused evidence, SHA/parent and remaining risks. Continue successful authorized stages without waiting for routine confirmations. Respect evidence/export rules and preserve frozen consumers.
+
+EXECUTE NOW.
+Start executing the approved task immediately.
+Do not stop after acknowledging or summarizing.
+No additional confirmation is required within the approved scope.
+Continue until completion or a genuine STOP condition.
+Publish actual execution results to outbox.
