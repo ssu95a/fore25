@@ -137,3 +137,19 @@ Do not stop after acknowledging or summarizing.
 No additional confirmation is required within the approved scope.
 Continue until completion or a genuine STOP condition.
 Publish actual execution results to outbox.
+
+
+## Decision FP-014B — initTrimmer deferred (Architect 9)
+
+User explicitly cancels initTrimmer() for the current package: do not implement, enable, invoke or depend on it. Supersedes all previous FP-014 trim requirements. Preserve existing legacy API/source and stock whitespace retention; do not remove the method or change unrelated legacy behavior. Stock C0/DEL normalization and empty-to-null canonicalization remain approved; spaces (including leading/trailing and whitespace-only strings of spaces) are not trimmed.
+
+Reply 4cea2b34fc14001269966754382cea66bb4b2d05 reports the constructor call commented out and actual shown focus transfer with no trim. Preserve the original RED, probe and hashes. Replace the obsolete trim expectation in a new revision of the shown probe with explicit whitespace retention in editor/model across actual focus transfer; cover all-space input and canonical null separately. This is an explicit requirement correction, not a waiver of a runtime failure. Retain all other focus, admission, lifetime, replay, ABI and regression assertions; no new trimmer research. Verify exact current candidate and evidence, current desktop release and independent focused preflight per shown group. No production edit solely to enable trim.
+
+Complete B gates, commit locally, then proceed autonomously C/D/E/FP-015. No production push before independent final review and explicit approval. Preserve earlier REDs and frozen artifacts; report exact new evidence/exits and source identities.
+
+EXECUTE NOW.
+Start executing the approved task immediately.
+Do not stop after acknowledging or summarizing.
+No additional confirmation is required within the approved scope.
+Continue until completion or a genuine STOP condition.
+Publish actual execution results to outbox.
