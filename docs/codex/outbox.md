@@ -56,3 +56,12 @@ No pending Reply. Binder publication verified; final Reply archived at [exact sn
 - Footprint review: existing legacy controller route gains no listener. Stock CaseSensitiveFormatter has one additional nullable callback reference per instance, used only while opted in. The opted-in link owns and releases its editor/model/configuration listeners. No retained-heap measurement.
 - Evidence target/fp-014b/r01-green. Tracked patch SHA-256 01AF20E767540A516803CAE040A5837877096484B0176DAC929E56242C91D505, untracked ForeProperty SHA-256 1DD2E29E4BD10FFDE9ABB8802E59988C6392596426E3ACC6D586D177F56DAFBA, scoped ABI CSV BC74D1F2EAB09F2EAB6EA9A9B451AD4B3BC64437B1EEC9E8229B7D69EBA0AB96.
 - Current desktop release unanswered for this run. No windows/trim or independent focused preflight executed; no local B commit and no C/D/E started. No production push.
+
+
+## Reply FP-014B — STOP on shown stock trim requirement
+
+- Parent d0cdf1221222dec5baadd24e79fe09804a5dc1a1. Production local/live b91d23e7b3d36450fc5027cf75cd3a216d2b075b. Verified exact r01-green tracked and untracked hashes. Only the shown test probe was added this run.
+- Current desktop release verified. Independent shown canary obtained actual focus on pulse 1 without requestFocus, child/runner 0/0 (runner PID 4608, child 1464, no timeout). No Robot/native physical input.
+- Stock JInvTextField shown test obtained first focus, preserved untrimmed text in the model, and observed actual focus transfer to the second editor after a synthetic JavaFX Tab event. Assertion that editor and model trim on focus loss failed. Child/runner 1/1 (runner PID 14816, child 3912, no timeout).
+- Source cause: JInvTextField.initTrimmer exists but its constructor call is commented out (line 242). This invalidates the plan assumption of built-in trim at loss of focus for the current ordinary stock editor. Preserving stock behavior suggests whitespace retention. Explicitly enabling trim for the opted-in route would be a behavior decision. Awaiting resolution of the shown gate expectation before another run.
+- Evidence target/fp-014b/{desktop-preflight,shown-trim}; stderr SHA-256 D2A4BBE9E38A9C4A59E9547A577393D47F5EA070EAABEB27C07DF00E77CB0AA6; tracked candidate patch 105A935DDF6CEB49C0EF2ADE9C9F996F98CF1ECE2D300FD7066CA1E59290FD35. No production commits, push or C/D/E started.
