@@ -181,3 +181,22 @@ Do not stop after acknowledging or summarizing.
 No additional confirmation is required within the approved scope.
 Continue until completion or a genuine STOP condition.
 Publish actual execution results to outbox.
+
+
+## Decision FP-014C–E / FP-015 — autonomous execution, fatal STOP only (Architect 9)
+
+User explicitly requires Codex to stop asking routine questions and to stop execution only for a crash-level blocker. This overrides earlier intermediate STOP/confirmation requirements for ordinary technical failures and implementation choices within the approved package. The approved architecture, correctness and evidence gates themselves remain unchanged.
+
+- Execute the whole remaining package, not just the current defect. Ordinary compile errors, failing assertions, discovered regressions, implementation alternatives, fixture issues, ABI mismatches and correctable runtime defects are work to diagnose and fix autonomously, NOT reasons to return control or ask for approval. Preserve RED evidence and explain fixes. Choose the simplest compatible solution within approved contracts. Do not pause after GREEN or intermediate progress.
+- If an issue requires an unapproved business/architecture policy, do not invent a new policy. Keep the approved behavior, isolate/defer the uncertain route and continue all independently safe authorized work; include unresolved issues in the final consolidated report. Never label an incomplete or failing gate GREEN, commit a known broken stage as complete, or advance dependent functionality on an invalid prerequisite. No weakened assertions, blanket waivers or retry-to-green.
+- STOP the entire execution only for a fatal blocker that genuinely prevents further safe authorized work (e.g. JVM/native crash or unrecoverable hang, unavailable essential environment, irrecoverable source/evidence integrity or ownership conflict). Preserve exact evidence and identify the minimal required intervention. If only a shown test is blocked by desktop release/preflight, continue independent non-shown work and report the remaining gate; do not seize the desktop or bypass preflight. Existing scope and publication restrictions remain in force.
+- No intermediate permission requests, acknowledgments instead of execution, or polling the user for choices already delegated. Use compact progress replies if useful without handing over writer turn. Deliver one consolidated final Reply with exact local commits, checks, remaining blockers/risks, and review evidence. No production push before final architect review and explicit user approval.
+
+Resume from actual local state, including the already authorized exact attachment admission correction. Do not repeat completed investigations.
+
+EXECUTE NOW.
+Start executing the approved task immediately.
+Do not stop after acknowledging or summarizing.
+No additional confirmation is required within the approved scope.
+Continue until completion or a fatal blocker that prevents further safe authorized work.
+Publish actual execution results to outbox.
