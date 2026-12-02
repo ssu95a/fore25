@@ -19,13 +19,17 @@ import ru.inversion.fx.app.es.JInvErrorService;
 import ru.inversion.fx.form.AbstractBaseController;
 import ru.inversion.fx.form.Alerts;
 import ru.inversion.fx.form.controls.*;
+import ru.inversion.fx.form.property.ForeProperty;
 import ru.inversion.fx.form.valid.validators.LovValidator;
 import ru.inversion.fx.form.valid.validators.PatternValidator;
 import ru.inversion.utils.S;
 
 import java.io.Serializable;
 import java.util.*;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import static java.lang.invoke.MethodHandles.lookup;
@@ -244,6 +248,205 @@ public class ValidMan implements Serializable {
         }
     }
 
+    private Map<Control, StringAttachment> stringEditors;
+    private StringAttachment activeStringOperation;
+
+    /** Registers the exact Binder-owned ordinary String editor. */
+    public StringAttachment attachStringEditor(JInvTextField control, ForeProperty<String> property,
+            Supplier<String> accepted, Consumer<String> accept, BooleanSupplier failed, Runnable fail) {
+        if (stringEditors == null) {
+            stringEditors = new LinkedHashMap<>();
+        }
+        StringAttachment attachment = new StringAttachment(control, property, accepted, accept, failed, fail);
+        if (stringEditors.putIfAbsent(control, attachment) != null) {
+            throw new IllegalStateException("Validated editor already attached");
+        }
+        property.setWriteGuard(attachment::beforeWrite);
+        control.focusedProperty().addListener(attachment.focusListener);
+        return attachment;
+    }
+
+    public final class StringAttachment implements AutoCloseable {
+        private final JInvTextField control;
+        private final ForeProperty<String> property;
+        private final Supplier<String> accepted;
+        private final Consumer<String> accept;
+        private final BooleanSupplier failed;
+        private final Runnable fail;
+        private final ChangeListener<Boolean> focusListener;
+        private StringAttachment enclosing;
+        private boolean pending;
+        private boolean writing;
+        private boolean validating;
+        private boolean calculating;
+
+        private StringAttachment(JInvTextField control, ForeProperty<String> property,
+                Supplier<String> accepted, Consumer<String> accept, BooleanSupplier failed, Runnable fail) {
+            this.control = control;
+            this.property = property;
+            this.accepted = accepted;
+            this.accept = accept;
+            this.failed = failed;
+            this.fail = fail;
+            pending = !Objects.equals(property.get(), accepted.get());
+            focusListener = (observable, previous, focused) -> {
+                if (!focused && !Controls.<Boolean>getProperty(control, CONTROL_FOCUS_LISTENER, false)) {
+                    validateOnFocusLost(control, false);
+                }
+            };
+        }
+
+        public String readValue() {
+            return validating || (activeStringOperation == null && control.isFocused())
+                    ? property.get() : accepted.get();
+        }
+
+        public void setValue(String value) {
+            verifyLive();
+            if (writing || validating || calculating) {
+                if (calculating && isReady() && Objects.equals(value, accepted.get())) {
+                    return;
+                }
+                latchFailure();
+                throw new IllegalStateException("Reentrant validated write: " + property.getName());
+            }
+            if (isReady() && Objects.equals(value, accepted.get())) {
+                return;
+            }
+            writing = true;
+            try {
+                property.set(value);
+                verifyLive();
+            } catch (RuntimeException | Error failure) {
+                latchFailure();
+                throw failure;
+            } finally {
+                writing = false;
+            }
+            if (!validate(false)) {
+                if (activeStringOperation != null) {
+                    latchFailure();
+                }
+                throw new IllegalArgumentException("Validation rejected " + property.getName());
+            }
+        }
+
+        private void beforeWrite(String candidate) {
+            verifyLive();
+            if (calculating) {
+                if (isReady() && Objects.equals(candidate, accepted.get())) {
+                    return;
+                }
+                latchFailure();
+                throw new IllegalStateException("Write into active calculation: " + property.getName());
+            }
+            pending = true;
+        }
+
+        private boolean isReady() {
+            return !pending && !failed.getAsBoolean() && !isInErrorState(control)
+                    && Objects.equals(property.get(), accepted.get());
+        }
+
+        private boolean admitted() {
+            return !writing && !validating && !calculating && isReady();
+        }
+
+        private boolean isLive() {
+            return stringEditors.get(control) == this;
+        }
+
+        private void verifyLive() {
+            if (!isLive() || failed.getAsBoolean() || property.isBound()) {
+                throw new IllegalStateException("Validated editor cannot participate: " + property.getName());
+            }
+        }
+
+        private boolean validate(boolean showError) {
+            if (admitted()) {
+                return true;
+            }
+            Validator.Result[] result = new Validator.Result[1];
+            if (writing || validating || calculating) {
+                latchFailure();
+                throw new IllegalStateException("Reentrant validation: " + property.getName());
+            }
+            enclosing = activeStringOperation;
+            activeStringOperation = this;
+            try {
+                verifyLive();
+                boolean valid;
+                validating = true;
+                try {
+                    valid = !isInErrorState(control) && validateControlInternal(control, result);
+                    verifyLive();
+                } finally {
+                    validating = false;
+                }
+                if (!valid || choiceDialogShown || isInErrorState(control)) {
+                    pending = true;
+                    reportValidationFailure();
+                    if (showError && result[0] != null) {
+                        getDecorator().markFocusedControlOnError(control, result[0]);
+                    }
+                    return false;
+                }
+                String value = property.get();
+                boolean changed = !Objects.equals(value, accepted.get());
+                accept.accept(value);
+                pending = false;
+                if (!keepChangedState) {
+                    setControlValueChanged(control, false);
+                }
+                setControlValidated(control, true);
+                verifyLive();
+                if (changed) {
+                    calculate(value);
+                }
+                return admitted();
+            } catch (RuntimeException | Error failure) {
+                latchFailure();
+                throw failure;
+            } finally {
+                activeStringOperation = enclosing;
+                enclosing = null;
+            }
+        }
+
+        private void latchFailure() {
+            fail.run();
+            for (StringAttachment active = activeStringOperation; active != null; active = active.enclosing) {
+                active.fail.run();
+            }
+        }
+
+        @SuppressWarnings({"rawtypes", "unchecked"})
+        private void calculate(String value) {
+            calculating = true;
+            try {
+                for (Calculator calculator : calculatorMap.keySet()) {
+                    if (calculatorMap.get(calculator).contains(control)) {
+                        calculator.calculate(value, control);
+                        verifyLive();
+                    }
+                }
+            } finally {
+                calculating = false;
+            }
+        }
+
+        @Override
+        public void close() {
+            if (stringEditors.remove(control, this)) {
+                if (writing || validating || calculating) {
+                    latchFailure();
+                }
+                property.setWriteGuard(null);
+                control.focusedProperty().removeListener(focusListener);
+            }
+        }
+    }
+
     private void releaseBinderListenersIfUnused(Control control) {
         if (binderListenerReleases == null || !binderListenerReleases.containsKey(control) ||
                 isControlInValidation(control) ||
@@ -316,6 +519,20 @@ public class ValidMan implements Serializable {
 
     /** Запуск процедуры валидации на форме */
     public boolean validate() {
+        return validateForm();
+    }
+
+    private boolean validateForm() {
+        try {
+            return validateFormInternal();
+        } finally {
+            isInValidation = false;
+        }
+    }
+
+    private boolean validateFormInternal() {
+        List<StringAttachment> participants = stringEditors == null
+                ? List.of() : List.copyOf(stringEditors.values());
         isExternalOk = true;
         isInValidation = true;
         // 0. Если сообщение об ошибке валидации уже отображено,
@@ -334,7 +551,7 @@ public class ValidMan implements Serializable {
         }
         // 3. Запускаем валидацию пар "Контрол-Валидатор"
         if ( isOk ){
-            isOk = validateCvPairs();
+            isOk = flushStringEditors(participants) && validateCvPairs();
         }
         // 4. Запускаем валидаторы формы
         if ( isOk ){
@@ -347,7 +564,17 @@ public class ValidMan implements Serializable {
         }
 
         isInValidation = false;
-        return isOk;
+        return isOk && participants.stream().allMatch(StringAttachment::isLive) && (stringEditors == null ||
+                stringEditors.values().stream().allMatch(StringAttachment::admitted));
+    }
+
+    private boolean flushStringEditors(List<StringAttachment> participants) {
+        for (StringAttachment attachment : participants) {
+            if (!attachment.isLive() || !attachment.validate(true)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void reportValidationFailure(){
@@ -441,6 +668,18 @@ public class ValidMan implements Serializable {
 
     /** Валидация конкретного компонента */
     public void validateControl(Control control) {
+        StringAttachment attachment = stringEditors == null ? null : stringEditors.get(control);
+        if (attachment != null) {
+            try {
+                if (attachment.validate(true) && attachment.isLive()) {
+                    fireOnSuccess(attachment);
+                }
+            } finally {
+                clearSuccessEvent();
+                choiceDialogShown = false;
+            }
+            return;
+        }
         Validator.Result[] result = new Validator.Result[1];
 
         // Валидируем компонент
@@ -587,6 +826,10 @@ public class ValidMan implements Serializable {
     /** Запуск события, которое должно было произойти,
      но было перехвачено чтобы провалидировать уход фокуса с компонента */
     private void fireOnSuccess() {
+        fireOnSuccess(null);
+    }
+
+    private void fireOnSuccess(StringAttachment attachment) {
         Control control = onSuccess.getKey();
         MouseEvent event = onSuccess.getValue();
         if ( control != null && event != null) {
@@ -596,6 +839,9 @@ public class ValidMan implements Serializable {
             if ( event.getEventType().equals(MouseEvent.MOUSE_PRESSED) ){
                 MouseEvent releaseEvent = event.copyFor( event.getSource(), event.getTarget(), MouseEvent.MOUSE_RELEASED );
                 Platform.runLater( () -> {
+                    if (attachment != null && (!attachment.isLive() || !attachment.admitted())) {
+                        return;
+                    }
 //                    logger.info( "fireOnSuccess additional: {}", releaseEvent.getEventType() );
                     control.fireEvent( releaseEvent );
                     releaseEvent.consume();
@@ -673,7 +919,10 @@ public class ValidMan implements Serializable {
 
     private ChangeListener<Boolean> createFocusLostListener(Control control) {
         // Слушатель на потерю фокуса.
-        return ( v, o, newValue ) -> {
+        return (v, o, focused) -> validateOnFocusLost(control, focused);
+    }
+
+    private void validateOnFocusLost(Control control, boolean newValue) {
             // Не запускаем валидацию когда фокус пришёл, а не ушёл
             // или когда это компонент IStateControl и имеет состояние ERROR
             // или когда он только для чтения
@@ -704,6 +953,10 @@ public class ValidMan implements Serializable {
             }
 //            logOnControlFocusChanged(control);
             //Если контрол не проверен, не изменялся и пустой, то не проверяем его по смене фокуса
+            if (stringEditors != null && stringEditors.containsKey(control)) {
+                validateControl(control);
+                return;
+            }
             boolean noCheckNeeded = !isControlValueChanged( control ) && !isControlValidated( control ) && Controls.getValue( control ) == null;
 
             // Если фокус ушел с компонента и он еще не проверем, то проверяем его
@@ -714,7 +967,6 @@ public class ValidMan implements Serializable {
             }
             clearSuccessEvent();
             choiceDialogShown = false;
-        };
     }
 
 //    /** Щёлкает ли пользователь по кнопкам заголовка в режиме MDI в данный момент? */

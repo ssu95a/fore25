@@ -4,6 +4,8 @@ import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.Property;
 import javafx.beans.property.SimpleObjectProperty;
 import ru.inversion.fx.app.Tags;
+import ru.inversion.fx.form.property.ForeProperty;
+import ru.inversion.fx.form.valid.ValidMan;
 import ru.inversion.meta.EntityMetadataFactory;
 import ru.inversion.meta.IEntityProperty;
 import ru.inversion.utils.Pair;
@@ -32,11 +34,12 @@ public class FXEntity<T> implements IFXEntity<T> {
     };
 
     static final class ValidatedString {
-        final Property<String> property;
+        final ForeProperty<String> property;
         String accepted;
-        Object owner;
+        ValidMan.StringAttachment owner;
+        boolean failed;
 
-        ValidatedString(Property<String> property) {
+        ValidatedString(ForeProperty<String> property) {
             this.property = property;
             this.accepted = property.getValue();
         }
@@ -77,13 +80,29 @@ public class FXEntity<T> implements IFXEntity<T> {
     @Override
     public <V> void setValue( String name, V value ) {
         final Property<V> property = getProperty(name);
-        property.setValue(value);
+        ValidatedString selected = mapProperty.get(name).validatedString;
+        if (selected == null) {
+            property.setValue(value);
+            return;
+        }
+        if (value != null && !(value instanceof String)) {
+            throw new IllegalArgumentException("Expected String for " + name);
+        }
+        if (selected.owner == null) {
+            throw new IllegalStateException("Validated editor is detached: " + name);
+        }
+        selected.owner.setValue(JInvPropertyFactory.canonicalSingleLine((String) value));
     }
 
     /** */
     @Override
     public <V> V getValue( String name ) {
-        return (V)getProperty(name).getValue( );
+        Property<V> property = getProperty(name);
+        ValidatedString selected = mapProperty.get(name).validatedString;
+        if (selected == null) {
+            return property.getValue();
+        }
+        return (V) (selected.owner == null ? selected.accepted : selected.owner.readValue());
     }
     
     /** */

@@ -14,7 +14,7 @@ import java.math.BigDecimal;
  * @author ssu
  */
 public class JInvPropertyFactory {
-    static Property<String> createValidatedStringProperty(Object bean, String name, String initialValue) {
+    static ForeProperty<String> createValidatedStringProperty(Object bean, String name, String initialValue) {
         return new ForeProperty<>(bean, name, String.class, initialValue, JInvPropertyFactory::canonicalSingleLine);
     }
 

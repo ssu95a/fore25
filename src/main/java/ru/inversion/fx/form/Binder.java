@@ -317,7 +317,7 @@ public class Binder {
         private Runnable releaseValidators;
         private boolean linked;
         private FXEntity.ValidatedString validatedString;
-        private Object validatedOwner;
+        private ValidMan.StringAttachment validatedOwner;
         private StringProjection stringProjection;
         private Runnable releaseInvalidatedLink;
 
@@ -341,7 +341,9 @@ public class Binder {
                     if (validatedString.owner != null) {
                         throw new IllegalStateException("Validated String property already owned");
                     }
-                    validatedOwner = new Object();
+                    validatedOwner = manager.attachStringEditor((JInvTextField) field, validatedString.property,
+                            () -> validatedString.accepted, value -> validatedString.accepted = value,
+                            () -> validatedString.failed, () -> validatedString.failed = true);
                     validatedString.owner = validatedOwner;
                     stringProjection = new StringProjection((JInvTextField) field, validatedString.property, this::invalidate);
                     stringProjection.attach();
@@ -382,6 +384,7 @@ public class Binder {
         void detach() {
             if (validatedOwner != null && validatedString.owner == validatedOwner) {
                 validatedString.owner = null;
+                validatedOwner.close();
             }
             validatedOwner = null;
             if (stringProjection != null) {

@@ -338,7 +338,10 @@ public final class ManagedBinderSmoke {
                         check("  keep spaces across focus loss  ".equals(form.entity.getValue("first")),
                                 "focused editor publishes leading and trailing spaces");
                         form.second.setText("   ");
-                        check("   ".equals(form.entity.getValue("second")), "all-space value is distinct from null");
+                        check("   ".equals(form.entity.getProperty("second").getValue()),
+                                "all-space technical value is distinct from null");
+                        check("two".equals(form.entity.getValue("second")),
+                                "unfocused second editor keeps its preceding accepted value");
                         traversed = true;
                         var tab = javafx.scene.input.KeyCode.TAB;
                         form.first.fireEvent(new javafx.scene.input.KeyEvent(
@@ -347,7 +350,8 @@ public final class ManagedBinderSmoke {
                         check("  keep spaces across focus loss  ".equals(form.first.getText()) &&
                                         form.first.getText().equals(form.entity.getValue("first")),
                                 "actual focus loss preserves editor and model spaces");
-                        check("   ".equals(form.second.getText()), "focus transfer preserves the all-space value");
+                        check("   ".equals(form.second.getText()) && "   ".equals(form.entity.getValue("second")),
+                                "focus transfer preserves and exposes the all-space candidate");
                         form.second.clear();
                         check(form.entity.getValue("second") == null, "empty text canonicalizes to null");
                         stop();
@@ -817,6 +821,113 @@ public final class ManagedBinderSmoke {
         done.get(20, TimeUnit.SECONDS);
     }
 
+    private static void verifyValidatedStringAcceptance() throws Exception {
+        var form = new StringForm();
+        form.bind();
+        var manager = form.getValidMan();
+        var first = form.entity.<String>getProperty("first");
+        var second = form.entity.<String>getProperty("second");
+        var events = new java.util.ArrayList<String>();
+        manager.bindValidators2Control(form.first, (Validator<String>) value -> {
+            events.add("validate first " + value);
+            check(java.util.Objects.equals(value, form.entity.getValue("first")),
+                    "active validator reads its own candidate");
+            if ("reject".equals(value)) {
+                return new Validator.Result("rejected");
+            }
+            if ("mutate".equals(value)) {
+                first.setValue("corrected");
+            }
+            return null;
+        });
+        manager.bindControls2Calculator((String value, javafx.scene.control.Control control) -> {
+            events.add("calculate first " + value);
+            if ("cascade".equals(value)) {
+                form.entity.setValue("second", "nested");
+            }
+            if ("cycle".equals(value)) {
+                try {
+                    form.entity.setValue("first", "illegal");
+                } catch (IllegalStateException expected) {
+                    events.add("caught cycle");
+                }
+            }
+        }, form.first);
+        manager.bindControls2Calculator((String value, javafx.scene.control.Control control) ->
+                events.add("calculate second " + value), form.second);
+        first.setValue("pending");
+        check(events.isEmpty() && form.entity.getValue("first") == null,
+                "raw write is pending and accepted remains visible without focus");
+        form.entity.setValue("first", "pending");
+        check(events.equals(java.util.List.of("validate first pending", "calculate first pending")),
+                "same technical value is validated and calculated once");
+        events.clear();
+        form.entity.setValue("first", "\tpending\n");
+        check(events.isEmpty(), "equal accepted canonical set is a no-op");
+        try {
+            form.entity.setValue("first", "reject");
+            throw new AssertionError("Rejected candidate was accepted");
+        } catch (IllegalArgumentException expected) {
+            check("reject".equals(first.getValue()) && "pending".equals(form.entity.getValue("first")),
+                    "business rejection retains pending but preserves accepted");
+        }
+        form.entity.setValue("first", "mutate");
+        check("corrected".equals(form.entity.getValue("first")) && events.contains("calculate first corrected"),
+                "accept and calculate the actual post-validation value");
+        second.setValue("unrelated");
+        form.entity.setValue("first", "cascade");
+        check("nested".equals(form.entity.getValue("second")) && events.contains("calculate second nested"),
+                "programmatic acceptance cascades synchronously across distinct items");
+        try {
+            form.entity.setValue("first", "cycle");
+            throw new AssertionError("Caught cycle reported success");
+        } catch (IllegalStateException expected) {
+            check("cycle".equals(first.getValue()) && events.contains("caught cycle"),
+                    "caught changed reentry latches failure and preserves the active value");
+        }
+    }
+
+    private static void verifyValidatedFormAdmission() throws Exception {
+        var form = new StringForm();
+        form.bind();
+        form.entity.getProperty("first").setValue("ready");
+        form.getValidMan().addFormValidator((Validator<Object>) controller -> {
+            form.first.setTextFormatter(new javafx.scene.control.TextFormatter<String>(change -> change));
+            return null;
+        });
+        check(!form.getValidMan().validate(),
+                "OK is vetoed when its form validator detaches an enrolled editor");
+
+        var rebound = new StringForm();
+        rebound.bind();
+        var property = rebound.entity.getProperty("first");
+        rebound.getValidMan().addFormValidator((Validator<Object>) controller -> {
+            var formatter = rebound.first.getTextFormatter();
+            rebound.first.setTextFormatter(new javafx.scene.control.TextFormatter<String>(change -> change));
+            rebound.first.setTextFormatter(formatter);
+            try {
+                rebound.bind();
+            } catch (Exception failure) {
+                throw new AssertionError(failure);
+            }
+            return null;
+        });
+        check(!rebound.getValidMan().validate() && property == rebound.entity.getProperty("first"),
+                "OK rejects replacement of the original token even with the same model property");
+
+        var pending = new StringForm();
+        pending.bind();
+        pending.entity.getProperty("first").setValue("ready");
+        check(pending.getValidMan().validate() && "ready".equals(pending.entity.getValue("first")),
+                "OK flushes a pending candidate on the original token");
+        pending.getValidMan().addFormValidator((Validator<Object>) controller -> {
+            pending.entity.getProperty("second").setValue("after flush");
+            return null;
+        });
+        check(!pending.getValidMan().validate() && "two".equals(pending.entity.getValue("second")),
+                "OK vetoes a raw write made by a form validator after the flush");
+    }
+
     public static void main(String[] args) throws Exception {
         var async = new AtomicReference<Throwable>();
         var previous = Thread.getDefaultUncaughtExceptionHandler();
@@ -833,6 +944,12 @@ public final class ManagedBinderSmoke {
             } else if (args.length == 1 && "fp014b".equals(args[0])) {
                 OfflineApp.install();
                 verifyValidatedStringBinding();
+            } else if (args.length == 1 && "fp014c".equals(args[0])) {
+                OfflineApp.install();
+                verifyValidatedStringAcceptance();
+            } else if (args.length == 1 && "fp014c-admission".equals(args[0])) {
+                OfflineApp.install();
+                verifyValidatedFormAdmission();
             } else if (args.length == 1 && args[0].startsWith("r0")) {
                 OfflineApp.install();
                 switch (args[0]) {

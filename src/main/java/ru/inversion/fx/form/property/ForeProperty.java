@@ -3,12 +3,19 @@ package ru.inversion.fx.form.property;
 import javafx.beans.property.SimpleObjectProperty;
 
 import java.util.Objects;
+import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
 /** A property whose write entry points share the same runtime type check. */
 public final class ForeProperty<T> extends SimpleObjectProperty<T> {
     private final Class<T> type;
     private final UnaryOperator<T> normalize;
+    private Consumer<T> writeGuard;
+
+    /** Installs the scoped managed editor's guard for canonical writes. */
+    public void setWriteGuard(Consumer<T> writeGuard) {
+        this.writeGuard = writeGuard;
+    }
 
     public ForeProperty(Object bean, String name, Class<T> type, T initialValue) {
         this(bean, name, type, initialValue, UnaryOperator.identity());
@@ -42,6 +49,9 @@ public final class ForeProperty<T> extends SimpleObjectProperty<T> {
             return false;
         }
         T candidate = normalize.apply(type.cast(value));
+        if (writeGuard != null) {
+            writeGuard.accept(candidate);
+        }
         if (isBound() || !Objects.equals(get(), candidate)) {
             super.set(candidate);
         }
