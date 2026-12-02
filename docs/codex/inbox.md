@@ -153,3 +153,15 @@ Do not stop after acknowledging or summarizing.
 No additional confirmation is required within the approved scope.
 Continue until completion or a genuine STOP condition.
 Publish actual execution results to outbox.
+
+
+## Decision FP-014C–E / FP-015 — resume after break (Architect 9)
+
+User reports Codex ready and waiting. B complete per Reply 8e42fedae0eeb7a3d4d40c24d2a62400d25633a8, local commit 6b3ea11c51b32aa7d6691d556e23b579c95f9ed4. Verify actual local HEAD/tree/evidence and resume at C (or verified later progress), not B research. Execute the previously approved C/D/E/FP-015 package autonomously. No changed requirements or trim work. Current desktop release must still be valid before shown groups plus independent focused preflight; continue safe non-shown work if release uncertain. Preserve evidence and local commits; no production push before final source review and explicit approval.
+
+EXECUTE NOW.
+Start executing the approved task immediately.
+Do not stop after acknowledging or summarizing.
+No additional confirmation is required within the approved scope.
+Continue until completion or a genuine STOP condition.
+Publish actual execution results to outbox.
