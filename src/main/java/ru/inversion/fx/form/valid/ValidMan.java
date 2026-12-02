@@ -18,6 +18,7 @@ import org.slf4j.Logger;
 import ru.inversion.fx.app.es.JInvErrorService;
 import ru.inversion.fx.form.AbstractBaseController;
 import ru.inversion.fx.form.Alerts;
+import ru.inversion.fx.form.FXEntity;
 import ru.inversion.fx.form.controls.*;
 import ru.inversion.fx.form.property.ForeProperty;
 import ru.inversion.fx.form.valid.validators.LovValidator;
@@ -250,20 +251,31 @@ public class ValidMan implements Serializable {
 
     private Map<Control, StringAttachment> stringEditors;
     private StringAttachment activeStringOperation;
+    private static final ThreadLocal<StringAttachment> CURRENT_STRING_OPERATION = new ThreadLocal<>();
+
+    public static void latchNestedStringFailure() {
+        StringAttachment active = CURRENT_STRING_OPERATION.get();
+        if (active != null) {
+            active.latchFailure();
+        }
+    }
 
     /** Registers the exact Binder-owned ordinary String editor. */
     public StringAttachment attachStringEditor(JInvTextField control, ForeProperty<String> property,
             Supplier<String> accepted, Consumer<String> accept, BooleanSupplier failed, Runnable fail) {
-        if (stringEditors == null) {
-            stringEditors = new LinkedHashMap<>();
-        }
+        configureStringEditors();
         StringAttachment attachment = new StringAttachment(control, property, accepted, accept, failed, fail);
         if (stringEditors.putIfAbsent(control, attachment) != null) {
             throw new IllegalStateException("Validated editor already attached");
         }
-        property.setWriteGuard(attachment::beforeWrite);
         control.focusedProperty().addListener(attachment.focusListener);
         return attachment;
+    }
+
+    public void configureStringEditors() {
+        if (stringEditors == null) {
+            stringEditors = new LinkedHashMap<>();
+        }
     }
 
     public final class StringAttachment implements AutoCloseable {
@@ -332,7 +344,7 @@ public class ValidMan implements Serializable {
             }
         }
 
-        private void beforeWrite(String candidate) {
+        public void beforeWrite(String candidate) {
             if (restoring && isLive() && !property.isBound()) {
                 return;
             }
@@ -393,6 +405,7 @@ public class ValidMan implements Serializable {
 
         private void verifyLive() {
             if (!isLive() || failed.getAsBoolean() || property.isBound()) {
+                latchNestedStringFailure();
                 throw new IllegalStateException("Validated editor cannot participate: " + property.getName());
             }
         }
@@ -408,6 +421,8 @@ public class ValidMan implements Serializable {
             }
             enclosing = activeStringOperation;
             activeStringOperation = this;
+            StringAttachment previous = CURRENT_STRING_OPERATION.get();
+            CURRENT_STRING_OPERATION.set(this);
             try {
                 verifyLive();
                 boolean valid;
@@ -445,6 +460,11 @@ public class ValidMan implements Serializable {
             } finally {
                 activeStringOperation = enclosing;
                 enclosing = null;
+                if (previous == null) {
+                    CURRENT_STRING_OPERATION.remove();
+                } else {
+                    CURRENT_STRING_OPERATION.set(previous);
+                }
             }
         }
 
@@ -476,7 +496,6 @@ public class ValidMan implements Serializable {
                 if (writing || validating || calculating) {
                     latchFailure();
                 }
-                property.setWriteGuard(null);
                 control.focusedProperty().removeListener(focusListener);
             }
         }
@@ -566,6 +585,9 @@ public class ValidMan implements Serializable {
     }
 
     private boolean validateFormInternal() {
+        if (hasDetachedStringItems()) {
+            return false;
+        }
         List<StringAttachment> participants = stringEditors == null
                 ? List.of() : List.copyOf(stringEditors.values());
         isExternalOk = true;
@@ -599,8 +621,14 @@ public class ValidMan implements Serializable {
         }
 
         isInValidation = false;
-        return isOk && participants.stream().allMatch(StringAttachment::isLive) && (stringEditors == null ||
+        return isOk && !hasDetachedStringItems() &&
+                participants.stream().allMatch(StringAttachment::isLive) && (stringEditors == null ||
                 stringEditors.values().stream().allMatch(StringAttachment::admitted));
+    }
+
+    private boolean hasDetachedStringItems() {
+        return stringEditors != null && controller != null &&
+                controller.getFXEntity() instanceof FXEntity<?> entity && entity.hasDetachedValidatedItems();
     }
 
     private boolean flushStringEditors(List<StringAttachment> participants) {

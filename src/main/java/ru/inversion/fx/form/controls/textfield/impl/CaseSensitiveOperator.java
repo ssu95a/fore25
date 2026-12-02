@@ -18,6 +18,7 @@ import ru.inversion.utils.S;
 public class CaseSensitiveOperator implements UnaryOperator<TextFormatter.Change> {
 
     private TextFormatter innerFormatter;
+    private Runnable innerFormatterChanged;
 
     @Override
     public TextFormatter.Change apply(TextFormatter.Change change) {
@@ -56,5 +57,20 @@ public class CaseSensitiveOperator implements UnaryOperator<TextFormatter.Change
 
     public void setInnerFormatter(TextFormatter innerFormatter) {
         this.innerFormatter = innerFormatter;
+        if (innerFormatterChanged != null) {
+            innerFormatterChanged.run();
+        }
+    }
+
+    Runnable observeInnerFormatter(Runnable listener) {
+        if (innerFormatterChanged != null) {
+            throw new IllegalStateException("Inner formatter already observed");
+        }
+        innerFormatterChanged = java.util.Objects.requireNonNull(listener);
+        return () -> {
+            if (innerFormatterChanged == listener) {
+                innerFormatterChanged = null;
+            }
+        };
     }
 }

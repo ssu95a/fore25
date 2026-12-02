@@ -14,7 +14,6 @@ import javafx.scene.control.TextFormatter;
 public class CaseSensitiveFormatter extends TextFormatter {
 
     private CaseSensitiveOperator operator;
-    private Runnable innerFormatterChanged;
 
     public CaseSensitiveFormatter(CaseSensitiveOperator operator) {
         super(operator);
@@ -27,21 +26,10 @@ public class CaseSensitiveFormatter extends TextFormatter {
 
     public void setInnerTextFormatter(TextFormatter innerTextFormatter) {
         operator.setInnerFormatter(innerTextFormatter);
-        if (innerFormatterChanged != null) {
-            innerFormatterChanged.run();
-        }
     }
 
     public Runnable observeInnerFormatter(Runnable listener) {
-        if (innerFormatterChanged != null) {
-            throw new IllegalStateException("Inner formatter already observed");
-        }
-        innerFormatterChanged = java.util.Objects.requireNonNull(listener);
-        return () -> {
-            if (innerFormatterChanged == listener) {
-                innerFormatterChanged = null;
-            }
-        };
+        return operator.observeInnerFormatter(listener);
     }
 
 }

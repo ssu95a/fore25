@@ -137,6 +137,7 @@ public final class ManagedBinderSmoke {
         final JInvTextField second = new JInvTextField();
         final VBox root = new VBox(first, second);
         boolean selected = true;
+        int okCalls;
 
         StringForm() {
             first.setFieldName("first");
@@ -149,6 +150,16 @@ public final class ManagedBinderSmoke {
         @Override public FXEntity<StringBean> getFXEntity() { return entity; }
         @Override public ru.inversion.tc.TaskContext getTaskContext() { return null; }
         void bind() throws Exception { bindControls(); }
+        @Override protected boolean onOK() {
+            okCalls++;
+            return false;
+        }
+        boolean requestLocalOK() {
+            returnProperty.setValue(FormReturnEnum.RET_OK);
+            var event = new javafx.event.Event(javafx.event.Event.ANY);
+            internalOnClose(event);
+            return event.isConsumed();
+        }
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
@@ -227,11 +238,26 @@ public final class ManagedBinderSmoke {
         }
         form.root.getChildren().remove(form.first);
         form.bind();
-        model.setValue("detached");
-        check("".equals(form.first.getText()), "removed ordinary editor stops receiving writes");
+        int notificationsBeforeDetach = changes[0];
+        for (Runnable write : java.util.List.<Runnable>of(
+                () -> model.setValue("detached"),
+                () -> typed.set("detached"),
+                () -> typed.applyValue("detached"),
+                () -> typed.tryApplyValue("detached"),
+                () -> form.entity.setValue("first", "detached"))) {
+            try {
+                write.run();
+                throw new AssertionError("Detached write succeeded");
+            } catch (IllegalStateException expected) {
+                check(model.getValue() == null && "abcd".equals(form.entity.getValue("first")) &&
+                                changes[0] == notificationsBeforeDetach && "".equals(form.first.getText()),
+                        "detached write preserves technical, accepted, editor and notification state");
+            }
+        }
         form.root.getChildren().add(form.first);
         form.bind();
-        check("detached".equals(form.first.getText()), "reattach projects the same model property");
+        check("".equals(form.first.getText()) && model == form.entity.<String>getProperty("first"),
+                "reattach projects the unchanged model on the same property");
         form.second.setFieldName("first");
         try {
             form.bind();
@@ -298,6 +324,22 @@ public final class ManagedBinderSmoke {
         }));
         replacement.second.setText("unsupported");
         check("two".equals(replacementModel.getValue()), "inner formatter invalidates before editor writes");
+
+        stock.setInnerTextFormatter(null);
+        replacement.bind();
+        var operator = (ru.inversion.fx.form.controls.textfield.impl.CaseSensitiveOperator) stock.getFilter();
+        operator.setInnerFormatter(new javafx.scene.control.TextFormatter<String>(change -> {
+            change.setText("direct mutation");
+            return change;
+        }));
+        replacement.second.setText("unsupported");
+        check("two".equals(replacementModel.getValue()), "direct stock operator mutation detaches before writing");
+        operator.setInnerFormatter(null);
+        replacement.bind();
+        replacement.second.replaceText(1, 2, "W");
+        check("tWo".equals(replacementModel.getValue()) && replacement.second.getCaretPosition() == 2 &&
+                        replacement.second.getSelection().getLength() == 0,
+                "supported replacement preserves the JavaFX caret and selection");
 
         var reentrant = new StringForm();
         reentrant.second.textProperty().addListener((observable, before, after) -> {
@@ -903,6 +945,20 @@ public final class ManagedBinderSmoke {
         });
         check(!form.getValidMan().validate(),
                 "OK is vetoed when its form validator detaches an enrolled editor");
+        check(!form.getValidMan().validate(), "repeated OK still vetoes configured detached items");
+
+        var allDetached = new StringForm();
+        allDetached.bind();
+        allDetached.root.getChildren().clear();
+        allDetached.bind();
+        check(!allDetached.getValidMan().validate(), "OK vetoes enrollment with no live attachments");
+        check(allDetached.requestLocalOK() && allDetached.okCalls == 0,
+                "controller vetoes local OK before invoking onOK side effects");
+        allDetached.root.getChildren().setAll(allDetached.first, allDetached.second);
+        allDetached.bind();
+        check(allDetached.getValidMan().validate(), "safe reattachment restores OK admission");
+        check(allDetached.requestLocalOK() && allDetached.okCalls == 1,
+                "controller reaches local onOK after safe reattachment");
 
         var rebound = new StringForm();
         rebound.bind();
@@ -1038,6 +1094,68 @@ public final class ManagedBinderSmoke {
                 "legacy local commit preserves its property and change-map semantics");
     }
 
+    private static void verifyStockFormatterProvenance() throws Exception {
+        var custom = new StringForm();
+        var foreignOperator = new ru.inversion.fx.form.controls.textfield.impl.CaseSensitiveOperator() {
+            @Override
+            public javafx.scene.control.TextFormatter.Change apply(javafx.scene.control.TextFormatter.Change change) {
+                return null;
+            }
+        };
+        custom.first.setTextFormatter(new ru.inversion.fx.form.controls.textfield.impl.CaseSensitiveFormatter(foreignOperator));
+        try {
+            custom.bind();
+            throw new AssertionError("Custom operator enrolled");
+        } catch (Exception expected) {
+            check(expected.getCause() instanceof IllegalArgumentException,
+                    "foreign CaseSensitiveFormatter with an overridable operator fails closed");
+        }
+    }
+
+    private static void verifyNestedAdmissionFailure() throws Exception {
+        for (String mode : java.util.List.of("wrong type", "detached", "bound", "failed", "raw wrong type")) {
+            var form = new StringForm();
+            form.bind();
+            if ("detached".equals(mode)) {
+                form.root.getChildren().remove(form.second);
+                form.bind();
+            } else if ("bound".equals(mode)) {
+                form.entity.<String>getProperty("second").bind(new SimpleObjectProperty<>("two"));
+            } else if ("failed".equals(mode)) {
+                form.getValidMan().bindControls2Calculator((value, control) -> {
+                    throw new IllegalStateException("calculator failure");
+                }, form.second);
+                try {
+                    form.entity.setValue("second", "failed");
+                    throw new AssertionError("Inner setup did not fail");
+                } catch (IllegalStateException expected) {
+                    check("calculator failure".equals(expected.getMessage()), "inner setup latches calculator failure");
+                }
+            }
+            int[] later = {0};
+            form.getValidMan().bindControls2Calculator((value, control) -> {
+                if ("raw wrong type".equals(mode)) {
+                    var property = (ForeProperty<?>) form.entity.getProperty("second");
+                    check(!property.tryApplyValue(1), "raw type mismatch retains the explicit false result");
+                    return;
+                }
+                try {
+                    form.entity.setValue("second", "wrong type".equals(mode) ? 1 : "rejected");
+                    throw new AssertionError("Expected nested " + mode + " rejection");
+                } catch (IllegalStateException | IllegalArgumentException expected) {
+                    // A callback that handles the exception cannot admit the failed cascade.
+                }
+            }, form.first);
+            form.getValidMan().bindControls2Calculator((value, control) -> later[0]++, form.first);
+            try {
+                form.entity.setValue("first", "outer");
+                throw new AssertionError("Caught nested " + mode + " reported success");
+            } catch (IllegalStateException expected) {
+                check(later[0] == 0, "caught nested " + mode + " stops further calculations");
+            }
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         var async = new AtomicReference<Throwable>();
         var previous = Thread.getDefaultUncaughtExceptionHandler();
@@ -1063,6 +1181,12 @@ public final class ManagedBinderSmoke {
             } else if (args.length == 1 && "fp014d".equals(args[0])) {
                 OfflineApp.install();
                 verifyValidatedLocalPersistence();
+            } else if (args.length == 1 && "fp014r-nested".equals(args[0])) {
+                OfflineApp.install();
+                verifyNestedAdmissionFailure();
+            } else if (args.length == 1 && "fp014r-formatter".equals(args[0])) {
+                OfflineApp.install();
+                verifyStockFormatterProvenance();
             } else if (args.length == 1 && args[0].startsWith("r0")) {
                 OfflineApp.install();
                 switch (args[0]) {

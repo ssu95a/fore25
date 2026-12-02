@@ -262,7 +262,7 @@ public class JInvTextField extends TextField implements ITextFieldBase, IStateCo
         } );
 
         // Устанавлием форматтер для контроля режима ввода на каждый контрол. Увы нельзя поставить один на все, вылетает исключение
-        setTextFormatter(new CaseSensitiveFormatter(new CaseSensitiveOperator()));
+        setTextFormatter(new StockCaseFormatter());
 
         //обратная совместимость со старой boolean-пропертью externalButton()
         externalButtonExists.bind(externalButton.isNotNull());
@@ -853,6 +853,16 @@ public class JInvTextField extends TextField implements ITextFieldBase, IStateCo
      */
     public State getState() {
         return stateProperty.getValue();
+    }
+
+    public final boolean hasStockCaseFormatter() {
+        return getTextFormatter() instanceof StockCaseFormatter;
+    }
+
+    private static final class StockCaseFormatter extends CaseSensitiveFormatter {
+        private StockCaseFormatter() {
+            super(new CaseSensitiveOperator());
+        }
     }
 
     public void setState(State state) {

@@ -12,9 +12,16 @@ public final class ForeProperty<T> extends SimpleObjectProperty<T> {
     private final UnaryOperator<T> normalize;
     private Consumer<T> writeGuard;
 
+    public interface WriteGuard<T> extends Consumer<T> {
+        void rejectType();
+    }
+
     /** Installs the scoped managed editor's guard for canonical writes. */
     public void setWriteGuard(Consumer<T> writeGuard) {
-        this.writeGuard = writeGuard;
+        if (this.writeGuard != null) {
+            throw new IllegalStateException("Write guard already installed for " + getName());
+        }
+        this.writeGuard = Objects.requireNonNull(writeGuard, "writeGuard");
     }
 
     public ForeProperty(Object bean, String name, Class<T> type, T initialValue) {
@@ -46,6 +53,9 @@ public final class ForeProperty<T> extends SimpleObjectProperty<T> {
 
     public boolean tryApplyValue(Object value) {
         if (value != null && !type.isInstance(value)) {
+            if (writeGuard instanceof WriteGuard<?> guard) {
+                guard.rejectType();
+            }
             return false;
         }
         T candidate = normalize.apply(type.cast(value));

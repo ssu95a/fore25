@@ -33,7 +33,7 @@ public class FXEntity<T> implements IFXEntity<T> {
         ValidatedString validatedString;
     };
 
-    static final class ValidatedString {
+    static final class ValidatedString implements ForeProperty.WriteGuard<String> {
         final ForeProperty<String> property;
         String accepted;
         ValidMan.StringAttachment owner;
@@ -42,6 +42,21 @@ public class FXEntity<T> implements IFXEntity<T> {
         ValidatedString(ForeProperty<String> property) {
             this.property = property;
             this.accepted = property.getValue();
+            property.setWriteGuard(this);
+        }
+
+        @Override
+        public void accept(String candidate) {
+            if (owner == null) {
+                ValidMan.latchNestedStringFailure();
+                throw new IllegalStateException("Validated editor is detached: " + property.getName());
+            }
+            owner.beforeWrite(candidate);
+        }
+
+        @Override
+        public void rejectType() {
+            ValidMan.latchNestedStringFailure();
         }
     }
 
@@ -89,9 +104,11 @@ public class FXEntity<T> implements IFXEntity<T> {
         }
         requireIdlePersistence();
         if (value != null && !(value instanceof String)) {
+            ValidMan.latchNestedStringFailure();
             throw new IllegalArgumentException("Expected String for " + name);
         }
         if (selected.owner == null) {
+            ValidMan.latchNestedStringFailure();
             throw new IllegalStateException("Validated editor is detached: " + name);
         }
         selected.owner.setValue(JInvPropertyFactory.canonicalSingleLine((String) value));
@@ -359,6 +376,11 @@ public class FXEntity<T> implements IFXEntity<T> {
         return mapProperty.values().stream().anyMatch(item -> item.validatedString != null);
     }
 
+    public boolean hasDetachedValidatedItems() {
+        return mapProperty.values().stream().anyMatch(item ->
+                item.validatedString != null && item.validatedString.owner == null);
+    }
+
     private Map<Item, ValidMan.StringAttachment> persistenceParticipants() {
         Map<Item, ValidMan.StringAttachment> participants = new LinkedHashMap<>();
         for (Item item : mapProperty.values()) {
@@ -401,7 +423,9 @@ public class FXEntity<T> implements IFXEntity<T> {
         persisting = true;
         persistenceInterrupted = false;
         try {
-            lastChangeMap = null;
+            if (rollback) {
+                lastChangeMap = null;
+            }
             if (!rollback) {
                 baseEntityProperty.set(bean);
             }
@@ -434,7 +458,9 @@ public class FXEntity<T> implements IFXEntity<T> {
             }
             snapshots.forEach((item, value) -> {
                 item.initialValue = value;
-                item.wasChanged = false;
+                if (!rollback || item.validatedString != null) {
+                    item.wasChanged = false;
+                }
                 if (item.validatedString != null) {
                     item.validatedString.accepted = (String) value;
                     item.validatedString.failed = false;

@@ -198,6 +198,7 @@ public class Binder {
                     editor.textProperty().isBound() || editor.getProperties().containsKey(LEGACY_VALUE_LINK)) {
                 throw new IllegalArgumentException("Unsupported validated String editor: " + name);
             }
+            manager.configureStringEditors();
             FXEntity.ValidatedString selected = concrete.prepareValidatedString(name);
             DirectLink previous = links.get(editor);
             if (previous != null && previous.validatedOwner == null) {
@@ -462,6 +463,7 @@ public class Binder {
     /** */
     private static boolean supportsStringProjection(JInvTextField editor) {
         return editor.getCaseSensitiveMode() == RegisterEnum.UNKNOWN_CASE &&
+                editor.hasStockCaseFormatter() &&
                 editor.getTextFormatter() instanceof CaseSensitiveFormatter formatter &&
                 formatter.getInnerTextFormatter() == null;
     }
@@ -531,7 +533,9 @@ public class Binder {
             String text = value == null ? "" : value;
             projecting = true;
             try {
-                editor.setText(text);
+                if (!Objects.equals(text, editor.getText())) {
+                    editor.setText(text);
+                }
                 if (checkEligibility() && (!Objects.equals(text, editor.getText()) ||
                         !Objects.equals(value, model.getValue()))) {
                     invalidate.run();
