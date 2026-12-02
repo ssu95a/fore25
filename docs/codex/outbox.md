@@ -65,3 +65,11 @@ No pending Reply. Binder publication verified; final Reply archived at [exact sn
 - Stock JInvTextField shown test obtained first focus, preserved untrimmed text in the model, and observed actual focus transfer to the second editor after a synthetic JavaFX Tab event. Assertion that editor and model trim on focus loss failed. Child/runner 1/1 (runner PID 14816, child 3912, no timeout).
 - Source cause: JInvTextField.initTrimmer exists but its constructor call is commented out (line 242). This invalidates the plan assumption of built-in trim at loss of focus for the current ordinary stock editor. Preserving stock behavior suggests whitespace retention. Explicitly enabling trim for the opted-in route would be a behavior decision. Awaiting resolution of the shown gate expectation before another run.
 - Evidence target/fp-014b/{desktop-preflight,shown-trim}; stderr SHA-256 D2A4BBE9E38A9C4A59E9547A577393D47F5EA070EAABEB27C07DF00E77CB0AA6; tracked candidate patch 105A935DDF6CEB49C0EF2ADE9C9F996F98CF1ECE2D300FD7066CA1E59290FD35. No production commits, push or C/D/E started.
+
+
+## Reply FP-014B — complete, continuing to C
+
+- Local B commit 6b3ea11c51b32aa7d6691d556e23b579c95f9ed4, parent and production live b91d23e7b3d36450fc5027cf75cd3a216d2b075b. Mailbox parent 08f769d07ca2f3ec98b0084915e856bd712c4bad. The latest whitespace decision changes only the test expectation; checked production inputs are those of r01-green.
+- Independent focus preflight passed at pulse 1 (child 16080) and shown whitespace passed 5 checks (child 18660), native/runner 0/0 for both, runner PID 15920, no timeout. Actual editor focus transfer via synthetic JavaFX Tab without Robot or native input; original whitespace and all-space value preserved, clearing maps to null. Prior trim RED retained.
+- Earlier offline test-compile and R01/R02/R03/R03E/direct and 31 normalization/lifetime checks passed 0/0. Exact-parent public/protected descriptor checks for affected classes have only the additive controller hook and formatter observer. No production push.
+- Evidence target/fp-014b/shown-whitespace; whitespace stdout SHA-256 8B256CC4B5B70F8B7E06A556C25D26B2D0D2E60FAF2F6422F752D8DFF68598CB; exact-parent ABI CSV 43BD1620F7337AFDC8916B0DBEF3E24027F701E0D4F88F772B6CE7068B0F925C; local stage patch 3E14288B46EEC2193078C453E9F50B261274CD70A4BF0D5CD61D48D7B65A1422.
