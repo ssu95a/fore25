@@ -113,13 +113,19 @@ public final class ManagedBinderSmoke {
     public static class StringBean {
         private String first = "";
         private String second = "two";
+        private boolean rejectFirstWrite;
 
         @Id @Column(name = "ID")
         public Integer getId() { return 1; }
         public void setId(Integer id) {}
         @Column(name = "FIRST_VALUE")
         public String getFirst() { return first; }
-        public void setFirst(String value) { first = value; }
+        public void setFirst(String value) {
+            if (rejectFirstWrite) {
+                throw new IllegalStateException("setter failure");
+            }
+            first = value;
+        }
         @Column(name = "SECOND_VALUE")
         public String getSecond() { return second; }
         public void setSecond(String value) { second = value; }
@@ -928,6 +934,110 @@ public final class ManagedBinderSmoke {
                 "OK vetoes a raw write made by a form validator after the flush");
     }
 
+    private static void verifyValidatedLocalPersistence() throws Exception {
+        var form = new StringForm();
+        form.bind();
+        var entity = form.entity;
+        var property = entity.getProperty("first");
+        property.setValue("pending");
+        try {
+            entity.commit();
+            throw new AssertionError("Pending item was persisted");
+        } catch (IllegalStateException expected) {
+            check("".equals(entity.getBaseEntity().getFirst()), "pending veto precedes bean writes");
+        }
+        entity.setValue("first", "accepted");
+        var listener = new ru.inversion.fx.form.IFXEntity.IFXEntityListener<StringBean>() {
+            @Override
+            public void onCommit(ru.inversion.fx.form.IFXEntity<StringBean> source,
+                    java.util.Map<String, ru.inversion.utils.Pair<Object, Object>> changes) {
+                check(source.getInitialValue("first") == null &&
+                                "accepted".equals(source.getBaseEntity().getFirst()) &&
+                                "accepted".equals(changes.get("first").second),
+                        "commit listener sees bean and change map before advancing the initial snapshot");
+                throw new IllegalStateException("listener failure");
+            }
+        };
+        entity.addListener(listener);
+        try {
+            entity.commit();
+            throw new AssertionError("Failing commit listener reported success");
+        } catch (IllegalStateException expected) {
+            check("listener failure".equals(expected.getMessage()) && entity.getInitialValue("first") == null,
+                    "failed commit retains the preceding snapshot");
+        }
+        entity.removeListener(listener);
+        try {
+            entity.commit();
+            throw new AssertionError("Latched failure allowed retry");
+        } catch (IllegalStateException expected) {
+            check(entity.getInitialValue("first") == null, "failed commit blocks retry until explicit recovery");
+        }
+        entity.rollback();
+        check(entity.getBaseEntity().getFirst() == null && entity.getValue("first") == null &&
+                        property == entity.getProperty("first"),
+                "explicit rollback restores bean, accepted and original property");
+        entity.setValue("first", "next");
+        var changes = entity.commit();
+        check(changes.get("first").first == null && "next".equals(changes.get("first").second) &&
+                        "next".equals(entity.getInitialValue("first")),
+                "local commit advances the snapshot after successful completion");
+        var replacement = new StringBean();
+        replacement.setFirst("new\nentity");
+        entity.resetBaseEntity(replacement);
+        check(entity.getBaseEntity() == replacement && "newentity".equals(entity.getValue("first")) &&
+                        "newentity".equals(entity.getInitialValue("first")) && entity.getProperty("first") == property,
+                "reload restores canonical technical, accepted and initial values on the same property");
+        for (var mode : java.util.List.of(AbstractBaseController.FormModeEnum.VM_INS,
+                AbstractBaseController.FormModeEnum.VM_EDIT)) {
+            try {
+                new ru.inversion.fx.form.EntityDBHandler<>(entity, null, null, mode);
+                throw new AssertionError("Validated DAO mode was admitted");
+            } catch (IllegalStateException expected) {
+                check(expected.getMessage().contains("local persistence only"),
+                        "validated " + mode + " is rejected before resolving a DAO or transaction");
+            }
+        }
+
+        form.first.setState(ru.inversion.fx.form.controls.IStateControl.State.ERROR);
+        try {
+            entity.commit();
+            throw new AssertionError("ERROR item was admitted for commit");
+        } catch (IllegalStateException expected) {
+            check("new\nentity".equals(replacement.getFirst()), "ERROR veto precedes writes to the reloaded bean");
+        }
+        entity.rollback();
+        entity.setValue("first", "after recovery");
+        replacement.rejectFirstWrite = true;
+        try {
+            entity.commit();
+            throw new AssertionError("Failing setter reported success");
+        } catch (RuntimeException expected) {
+            check("newentity".equals(entity.getInitialValue("first")), "setter failure preserves the initial snapshot");
+        }
+        try {
+            entity.rollback();
+            throw new AssertionError("Failing rollback reported success");
+        } catch (RuntimeException expected) {
+            check("after recovery".equals(entity.getValue("first")) &&
+                            "newentity".equals(entity.getInitialValue("first")),
+                    "failed recovery preserves accepted and initial snapshots");
+        }
+        replacement.rejectFirstWrite = false;
+        entity.rollback();
+        check("newentity".equals(entity.getValue("first")) && entity.commit().isEmpty(),
+                "successful later rollback clears the failure and admits a clean commit");
+
+        var legacy = new FXEntity<>(new StringBean());
+        var legacyProperty = legacy.getProperty("first");
+        legacy.setValue("first", "legacy");
+        var legacyChanges = legacy.commit();
+        check("legacy".equals(legacy.getBaseEntity().getFirst()) &&
+                        "".equals(legacyChanges.get("first").first) &&
+                        legacy.getProperty("first") == legacyProperty,
+                "legacy local commit preserves its property and change-map semantics");
+    }
+
     public static void main(String[] args) throws Exception {
         var async = new AtomicReference<Throwable>();
         var previous = Thread.getDefaultUncaughtExceptionHandler();
@@ -950,6 +1060,9 @@ public final class ManagedBinderSmoke {
             } else if (args.length == 1 && "fp014c-admission".equals(args[0])) {
                 OfflineApp.install();
                 verifyValidatedFormAdmission();
+            } else if (args.length == 1 && "fp014d".equals(args[0])) {
+                OfflineApp.install();
+                verifyValidatedLocalPersistence();
             } else if (args.length == 1 && args[0].startsWith("r0")) {
                 OfflineApp.install();
                 switch (args[0]) {

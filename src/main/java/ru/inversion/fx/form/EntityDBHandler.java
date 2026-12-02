@@ -47,6 +47,7 @@ public class EntityDBHandler<P> implements AutoCloseable {
         this.stage       = stage;
         this.tc          = tc;
         this.dbOperation = dbOperation;
+        requireSupportedOperation();
 
         final IEntityMetaData<P> entityMetaData = EntityMetadataFactory.getEntityMetaData((Class< P >)fxEntity.getBaseEntity().getClass());
 
@@ -60,6 +61,7 @@ public class EntityDBHandler<P> implements AutoCloseable {
 
     /** */
     public boolean handle( ) throws Exception {
+        requireSupportedOperation();
 
         boolean retValue = false;
 
@@ -173,6 +175,13 @@ public class EntityDBHandler<P> implements AutoCloseable {
                 else
                     tc.rollback();
             }
+        }
+    }
+
+    private void requireSupportedOperation() {
+        if (U.in(dbOperation, FormModeEnum.VM_INS, VM_EDIT) &&
+                fxEntity instanceof FXEntity<?> entity && entity.hasValidatedItems()) {
+            throw new IllegalStateException("Validated String items support local persistence only");
         }
     }
 

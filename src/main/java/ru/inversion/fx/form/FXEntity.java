@@ -53,6 +53,8 @@ public class FXEntity<T> implements IFXEntity<T> {
     private Map<String, Pair<Object, Object>> lastChangeMap;
 
     private boolean autoCommit = true;
+    private boolean persisting;
+    private boolean persistenceInterrupted;
 
     /** @param entityBase */
     public FXEntity( T entityBase )
@@ -85,6 +87,7 @@ public class FXEntity<T> implements IFXEntity<T> {
             property.setValue(value);
             return;
         }
+        requireIdlePersistence();
         if (value != null && !(value instanceof String)) {
             throw new IllegalArgumentException("Expected String for " + name);
         }
@@ -123,6 +126,10 @@ public class FXEntity<T> implements IFXEntity<T> {
     public void resetBaseEntity( T newBaseInstance ) {
 
         Objects.requireNonNull( newBaseInstance, Tags.PRODUCT_LABEL + "'newBaseInstance' is null" );
+        if (hasValidatedItems()) {
+            recover(newBaseInstance, false);
+            return;
+        }
 
         baseEntityProperty.set( newBaseInstance );
 
@@ -153,6 +160,7 @@ public class FXEntity<T> implements IFXEntity<T> {
     }
 
     ValidatedString prepareValidatedString(String name) {
+        requireIdlePersistence();
         Item item = mapProperty.get(name);
         if (item == null) {
             item = createItem(name, true);
@@ -219,6 +227,25 @@ public class FXEntity<T> implements IFXEntity<T> {
     /** */
     @Override
     public Map<String,Pair<Object,Object>> commit( ) {
+        if (!hasValidatedItems()) {
+            return commitItems(null);
+        }
+        requireIdlePersistence();
+        Map<Item, ValidMan.StringAttachment> participants = persistenceParticipants();
+        requireAdmitted(participants);
+        persisting = true;
+        persistenceInterrupted = false;
+        try {
+            return commitItems(participants);
+        } catch (RuntimeException | Error failure) {
+            failPersistence(participants);
+            throw failure;
+        } finally {
+            persisting = false;
+        }
+    }
+
+    private Map<String,Pair<Object,Object>> commitItems(Map<Item, ValidMan.StringAttachment> participants) {
         
         lastChangeMap = null;               
         
@@ -227,8 +254,18 @@ public class FXEntity<T> implements IFXEntity<T> {
         Object value = null;
         
         for( Map.Entry<String,Item> e : mapProperty.entrySet() ) {
-            
-            value = e.getValue().property.getValue();
+            Item item = e.getValue();
+            if (item.validatedString != null) {
+                requireAdmitted(participants);
+                String accepted = item.validatedString.accepted;
+                if (!Objects.equals(item.initialValue, accepted)) {
+                    changeMap.put(e.getKey(), new Pair<>(item.initialValue, accepted));
+                    item.propertyDescriptor.invokeSetter(getBaseEntity(), accepted);
+                    item.wasChanged = true;
+                }
+                continue;
+            }
+            value = item.property.getValue();
 
             if( e.getValue().wasChanged || !U.equals( e.getValue().initialValue, value) ) {
 
@@ -259,12 +296,20 @@ public class FXEntity<T> implements IFXEntity<T> {
             }
         }//end for
         
+        if (participants != null) {
+            requireAdmitted(participants);
+        }
         if( listeners != null )
             listeners.forEach( (IFXEntityListener l)->l.onCommit(this,changeMap) );
+        if (participants != null) {
+            requireAdmitted(participants);
+            participants.keySet().forEach(item -> item.initialValue = item.validatedString.accepted);
+        }
         
         // после коммита текущие 
         // значения становятся исходными
-        mapProperty.entrySet().stream().filter((e) -> ( changeMap.containsKey( e.getKey() )  )).forEach((e) -> {
+        mapProperty.entrySet().stream().filter(e -> e.getValue().validatedString == null &&
+                changeMap.containsKey(e.getKey())).forEach((e) -> {
             e.getValue().initialValue = changeMap.get( e.getKey() ).second;
         }); //end for    
         
@@ -276,6 +321,10 @@ public class FXEntity<T> implements IFXEntity<T> {
     /** */
     @Override
     public void rollback( ) {
+        if (hasValidatedItems()) {
+            recover(getBaseEntity(), true);
+            return;
+        }
         
         T baseEntity = this.getBaseEntity( );
 
@@ -304,6 +353,100 @@ public class FXEntity<T> implements IFXEntity<T> {
 
         if( listeners != null )
             listeners.forEach( (IFXEntityListener l)->l.onRollback(this) );
+    }
+
+    boolean hasValidatedItems() {
+        return mapProperty.values().stream().anyMatch(item -> item.validatedString != null);
+    }
+
+    private Map<Item, ValidMan.StringAttachment> persistenceParticipants() {
+        Map<Item, ValidMan.StringAttachment> participants = new LinkedHashMap<>();
+        for (Item item : mapProperty.values()) {
+            if (item.validatedString != null) {
+                var owner = item.validatedString.owner;
+                if (owner == null) {
+                    throw new IllegalStateException("Validated editor is detached: " + item.property.getName());
+                }
+                participants.put(item, owner);
+            }
+        }
+        return participants;
+    }
+
+    private void requireIdlePersistence() {
+        if (persisting) {
+            persistenceInterrupted = true;
+            throw new IllegalStateException("Validated persistence is already in progress");
+        }
+    }
+
+    private void requireAdmitted(Map<Item, ValidMan.StringAttachment> participants) {
+        if (persistenceInterrupted || participants.entrySet().stream().anyMatch(entry ->
+                entry.getKey().validatedString.owner != entry.getValue() || !entry.getValue().admitted())) {
+            throw new IllegalStateException("Validated String items are not ready for local commit");
+        }
+    }
+
+    private void failPersistence(Map<Item, ValidMan.StringAttachment> participants) {
+        participants.keySet().forEach(item -> item.validatedString.failed = true);
+    }
+
+    private void recover(T bean, boolean rollback) {
+        requireIdlePersistence();
+        Map<Item, ValidMan.StringAttachment> participants = persistenceParticipants();
+        if (participants.values().stream().anyMatch(owner -> !owner.canRestorePersistedValue())) {
+            throw new IllegalStateException("Validated editor is busy or bound");
+        }
+        Map<Item, Object> snapshots = new LinkedHashMap<>();
+        persisting = true;
+        persistenceInterrupted = false;
+        try {
+            lastChangeMap = null;
+            if (!rollback) {
+                baseEntityProperty.set(bean);
+            }
+            for (Item item : mapProperty.values()) {
+                Object value = rollback ? item.initialValue : item.propertyDescriptor.invokeGetter(bean);
+                if (rollback && item.propertyDescriptor.isReadOnly()) {
+                    continue;
+                }
+                if (rollback) {
+                    item.propertyDescriptor.invokeSetter(bean, value);
+                }
+                var owner = participants.get(item);
+                if (owner != null) {
+                    value = JInvPropertyFactory.canonicalSingleLine((String) value);
+                    owner.restorePersistedValue((String) value);
+                } else {
+                    item.property.setValue(value);
+                }
+                snapshots.put(item, value);
+            }
+            if (rollback && listeners != null) {
+                listeners.forEach(listener -> listener.onRollback(this));
+            }
+            if (persistenceInterrupted || participants.entrySet().stream().anyMatch(entry -> {
+                Item item = entry.getKey();
+                return item.validatedString.owner != entry.getValue() ||
+                        !entry.getValue().isRestoredTo((String) snapshots.get(item));
+            })) {
+                throw new IllegalStateException("Validated recovery was interrupted");
+            }
+            snapshots.forEach((item, value) -> {
+                item.initialValue = value;
+                item.wasChanged = false;
+                if (item.validatedString != null) {
+                    item.validatedString.accepted = (String) value;
+                    item.validatedString.failed = false;
+                }
+            });
+        } catch (RuntimeException | Error failure) {
+            failPersistence(participants);
+            throw failure;
+        } finally {
+            persisting = false;
+            persistenceInterrupted = false;
+        }
     }
     
     /** */

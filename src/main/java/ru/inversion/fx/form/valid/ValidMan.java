@@ -279,6 +279,7 @@ public class ValidMan implements Serializable {
         private boolean writing;
         private boolean validating;
         private boolean calculating;
+        private boolean restoring;
 
         private StringAttachment(JInvTextField control, ForeProperty<String> property,
                 Supplier<String> accepted, Consumer<String> accept, BooleanSupplier failed, Runnable fail) {
@@ -332,6 +333,9 @@ public class ValidMan implements Serializable {
         }
 
         private void beforeWrite(String candidate) {
+            if (restoring && isLive() && !property.isBound()) {
+                return;
+            }
             verifyLive();
             if (calculating) {
                 if (isReady() && Objects.equals(candidate, accepted.get())) {
@@ -348,8 +352,39 @@ public class ValidMan implements Serializable {
                     && Objects.equals(property.get(), accepted.get());
         }
 
-        private boolean admitted() {
-            return !writing && !validating && !calculating && isReady();
+        public boolean admitted() {
+            return isLive() && !property.isBound() && !writing && !validating && !calculating && isReady();
+        }
+
+        /** Restore the technical value and editor state from a persisted snapshot. */
+        public void restorePersistedValue(String value) {
+            if (!canRestorePersistedValue()) {
+                throw new IllegalStateException("Validated editor cannot recover: " + property.getName());
+            }
+            restoring = true;
+            writing = true;
+            try {
+                property.set(value);
+                control.setState(value == null ? IStateControl.State.NULL : IStateControl.State.VALUE);
+                setControlValidated(control, false);
+                setControlValueChanged(control, false);
+                if (!isLive() || !Objects.equals(property.get(), value) || isInErrorState(control)) {
+                    throw new IllegalStateException("Validated restoration was interrupted: " + property.getName());
+                }
+                pending = false;
+            } finally {
+                writing = false;
+                restoring = false;
+            }
+        }
+
+        public boolean canRestorePersistedValue() {
+            return isLive() && !property.isBound() && !writing && !validating && !calculating;
+        }
+
+        public boolean isRestoredTo(String value) {
+            return canRestorePersistedValue() && !pending && !isInErrorState(control) &&
+                    Objects.equals(property.get(), value);
         }
 
         private boolean isLive() {
