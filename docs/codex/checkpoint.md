@@ -5,15 +5,20 @@
 ## Live baseline and writer turn
 - Repository ssu95a/fore25; Windows D:\Java\Projects\fore25; remote origin (https://github.com/ssu95a/fore25.git).
 - Production migration/java25-correctness HEAD VERIFIED b91d23e7b3d36450fc5027cf75cd3a216d2b075b.
-- Mailbox agent/codex-mailbox; last reviewed Reply snapshot 8e42fedae0eeb7a3d4d40c24d2a62400d25633a8; containing commit is the compact checkpoint update.
-- FP-014B COMPLETE (REPORTED), FP-014C–E / FP-015 continuation AUTHORIZED after break; user reports Codex ready and waiting. Writer turn Codex after publication. No production push.
-- Last reported local B commit 6b3ea11c51b32aa7d6691d556e23b579c95f9ed4, parent b91d23e7b3d36450fc5027cf75cd3a216d2b075b. Current local state UNKNOWN; verify before resume. Preserve commits/evidence, no reset/pull/stash/clean/rebase.
+- Mailbox agent/codex-mailbox; last reviewed Reply snapshot f8fad336eab6a923aca325a8d77e0149a5df7346; containing commit is the compact checkpoint update.
+- FP-014B COMPLETE (REPORTED); FP-014C PARTIAL / STOP on stale OK admission after exact detach. Bounded correction AUTHORIZED in new inbox decision; writer turn Codex after publication. D/E/FP-015 gated on C. No production push.
+- Last reported local HEAD 6b3ea11c51b32aa7d6691d556e23b579c95f9ed4 (B), parent b91d23e7b3d36450fc5027cf75cd3a216d2b075b. Uncommitted C candidate: Binder, FXEntity, JInvPropertyFactory, ForeProperty, ValidMan, ManagedBinderSmoke. Actual local state UNKNOWN; verify and preserve. No reset/pull/stash/clean/rebase.
 
 ## FP-014B completed, source review pending
 - [B completion Reply](https://github.com/ssu95a/fore25/blob/8e42fedae0eeb7a3d4d40c24d2a62400d25633a8/docs/codex/outbox.md): offline test-compile, R01/R02/R03/R03E/direct 64 assertions, normalization/lifetime 31, shown whitespace 5 and independent focused preflight all PASS (REPORTED), natural 0/0. Exact-parent affected-class ABI only additive controller hook and formatter observer. Full cumulative ABI pending.
 - Stock C0/DEL normalization pre-publication, empty→null, spaces preserved, initTrimmer deferred. Actual focus transfer and all-space retention verified by Codex. Typed R01 corrected using actual validated owner token. Guarded bridge/normalizer mechanism not independently source-reviewed; additional nullable callback reference in legacy CaseSensitiveFormatter instances, no retained heap measurement. Review actual cumulative diff before acceptance.
 - B evidence target/fp-014b/shown-whitespace; stdout SHA-256 8B256CC4B5B70F8B7E06A556C25D26B2D0D2E60FAF2F6422F752D8DFF68598CB; exact-parent ABI CSV 43BD1620F7337AFDC8916B0DBEF3E24027F701E0D4F88F772B6CE7068B0F925C; local stage patch 3E14288B46EEC2193078C453E9F50B261274CD70A4BF0D5CD61D48D7B65A1422 (REPORTED).
 - Historical REDs preserved; details and hashes in [prior checkpoint](https://github.com/ssu95a/fore25/blob/08f769d07ca2f3ec98b0084915e856bd712c4bad/docs/codex/checkpoint.md) and immutable Reply snapshots. Do not repeat closed experiments or resurrect obsolete trim requirement.
+
+## Current C STOP
+- [Reply](https://github.com/ssu95a/fore25/blob/f8fad336eab6a923aca325a8d77e0149a5df7346/docs/codex/outbox.md): offline test-compile and subsequent exact-source javac 0; acceptance 12, B regressions 95, shown six checks with actual preflight all PASS natural 0/0 (REPORTED). Earlier shown assertion revised to distinguish technical and accepted values; original 1/1 preserved. Full ABI pending.
+- Genuine RED: form validator installs unsupported formatter after pending editor flush, Binder detaches exact link, ValidMan.validate returns true because final gate only considers still-registered entries. Natural 1/1, no timeout. Reported cause not independently source-reviewed. Authorize bounded exact-token snapshot/recheck across callbacks plus current admission guards; no new permanent registry or legacy change.
+- Evidence target/fp-014c; stop.patch SHA-256 C4E9FD3323647C3043B19CE8CD24122CC2E855BB679EFC7DFC27785FB0C44967; admission.stderr 5E04E8B73B6796F590A720F7322C7C075D398A295B7A388D1EDEC575C33F9C29 (REPORTED).
 
 ## Approved FP-014 contracts
 - [Design](https://github.com/ssu95a/fore25/blob/65d7d679b7d3c1222387399dd93281186df02090/docs/codex/evidence/FP-014A/design.md); [implementation decision](https://github.com/ssu95a/fore25/blob/2d267effbd9f30af8c04dc4e971a9e1816daa8dd/docs/codex/inbox.md); [narrow scope continuation](https://github.com/ssu95a/fore25/blob/ec077be98a46e99c002e708cf8db8e0cfa06be0b/docs/codex/inbox.md).
@@ -29,4 +34,4 @@
 - Deferred: transforming editors/general conversion, DAO integration, managed mapped/adapter lifecycle, ListView cutover/CTRL-201, ThreadPoolManager. No repeated closed research. [Protocol](protocol.md), [archive](archive/index.md). Active inbox/outbox preserved exactly; no active package rotation.
 
 ## Next action
-Resume C validation/acceptance/calculation then D local persistence/recovery, E integration and FP-015 final regression, autonomously under existing contracts. Actual C progress UNKNOWN until Codex reports. Verify current desktop release before shown groups, independent actual focused preflight required; no physical input/forced focus. No production push or real consumer activation before independent actual source review and explicit publication approval. Active inbox/outbox retained until idle rotation.
+Correct C stale admission within existing contract, preserve REDs and complete C gates. Then local commit and autonomous D/E/FP-015. Verify current desktop release and independent actual focused preflight before shown groups. No production push/consumer activation before independent actual source review and explicit approval. Active mailbox preserved until idle rotation.

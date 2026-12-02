@@ -165,3 +165,19 @@ Do not stop after acknowledging or summarizing.
 No additional confirmation is required within the approved scope.
 Continue until completion or a genuine STOP condition.
 Publish actual execution results to outbox.
+
+
+## Decision FP-014C — exact attachment admission correction (Architect 9)
+
+Reply f8fad336eab6a923aca325a8d77e0149a5df7346 identifies a genuine production RED, not a fixture issue. Authorize bounded correction under the approved admission/ownership contract. Verify actual source and candidate identity; preserve stop.patch and RED evidence.
+
+Capture exact participating live attachment identities before OK validation/flush callbacks can mutate enrollment. Before successful admission, require original participating tokens still live (including A→B→A replacement), and check current participating items for ERROR/pending/in-progress/latched failure; do not let removed/replaced entries disappear from the gate. Preserve approved fail-closed detached Item semantics, legacy Required/LOV/form/external order and Cancel. No permanent registry or extra per-control state: use existing identities and operation-scoped state only as necessary. Do not equate field name or same Property with same live attachment. Apply the same existing identity checks at acceptance/calculation/replay callback boundaries where relevant. Verify actual root cause; STOP if correction requires new architectural policy.
+
+Keep the original RED and add/verify targeted callback detach, replacement/rebind, same-token valid success, and newly pending/error participant tests as appropriate. Re-run affected C and B regressions, ABI and other C gates per approved package, preserving legacy defaults. Verify current desktop release and independent focused preflight before shown groups. On C success commit locally and continue D/E/FP-015 autonomously. No production push before independent final source review and explicit approval.
+
+EXECUTE NOW.
+Start executing the approved task immediately.
+Do not stop after acknowledging or summarizing.
+No additional confirmation is required within the approved scope.
+Continue until completion or a genuine STOP condition.
+Publish actual execution results to outbox.
