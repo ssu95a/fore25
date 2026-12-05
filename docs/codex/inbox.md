@@ -244,3 +244,21 @@ Do not stop after acknowledging or summarizing.
 No additional confirmation is required within the approved scope.
 Continue until completion or a fatal blocker that prevents further safe authorized work.
 Publish actual execution results to outbox.
+
+## Decision FP-014-PUBLISH — accepted exact candidate and production publication (Architect 10)
+
+Independent source review ACCEPTED FP-014 / FP-014R / FP-014R2 / FP-015. User explicitly authorized production push on 2026-12-05 at 23:07 +0300 after architect acceptance. Exact approved candidate 85232c11f1f88f7158facfff7ae1c89fb9a18655. Published baseline b91d23e7b3d36450fc5027cf75cd3a216d2b075b. Final runtime Reply e82491b9126d35de21a817003182e33d59e68d09: 159 offline assertions, shown 12 assertions, preflight 4/4, GUI 80/80, frozen 4/4, external WAIT, ABI and manifests PASS REPORTED; all final natural 0/0. Architect verified user-supplied incremental/cumulative patch hashes, four incremental base prefixes matching R, ten production base prefixes, seven unchanged file diffs. Pending preserved across reattachment via one boolean in existing selected-Item ValidatedString; no new legacy control state. Source review accepted, no independent JVM run or heap measurement.
+
+Execute publication only:
+- Repository D:\Java\Projects\fore25, origin https://github.com/ssu95a/fore25.git, branch migration/java25-correctness. Verify clean local HEAD exactly 85232c11f1f88f7158facfff7ae1c89fb9a18655, actual remote production exactly b91d23e7b3d36450fc5027cf75cd3a216d2b075b, sole-parent chain B 6b3ea11c51b32aa7d6691d556e23b579c95f9ed4 -> C f26bdf84a8f107ed3a2b5476be6856663d9ac618 -> D 229e53c8845eed69d93592d2a7ecc338a2551975 -> R 56e6164f1435dae77ed31039dbfd65c977587e76 -> R2 85232c11f1f88f7158facfff7ae1c89fb9a18655. Verify exact approved patch identities (incremental 111F235B9BD85B024F8DE0876CAC4287E47297B7E2F0475BD393E5E1747F71F8, cumulative B8A64C1F5BCB476BD17A28453657DA66EC2E8D9534CE8B33914D6E6EA366C17E). Record other remote refs before push.
+- Publish ONLY exact approved chain via ordinary non-force fast-forward git push origin 85232c11f1f88f7158facfff7ae1c89fb9a18655:refs/heads/migration/java25-correctness. No merge, rebase, force, new commit, source modification or dependency change. If any identity/ancestry mismatch, do not publish; inspect and report. Do not retry blindly on ambiguous push outcome.
+- Verify actual remote HEAD equals 85232c11f1f88f7158facfff7ae1c89fb9a18655, ancestry, local clean state, other refs unchanged by production push. Preserve all evidence and artifacts. No redundant test run on unchanged accepted candidate.
+- Publish compact actual publication Reply in outbox with exact local/remote SHAs, chain, push exit, cleanliness, other refs verification and blockers. Return writer turn to architect.
+- CLEANUP-001 is accepted as next separate task, AFTER independently verified publication and architect cleanup assignment. Do not delete anything, rotate mailbox or start LOV now. AUTONOMOUS EXECUTION / FATAL STOP ONLY.
+
+EXECUTE NOW.
+Start executing the approved task immediately.
+Do not stop after acknowledging or summarizing.
+No additional confirmation is required within the approved scope.
+Continue until completion or a fatal blocker that prevents further safe authorized work.
+Publish actual execution results to outbox.
