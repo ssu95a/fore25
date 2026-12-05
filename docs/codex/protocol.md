@@ -4,7 +4,7 @@ Approved by user on 2026-11-30. Scope: mailbox infrastructure only; existing pro
 
 ## Files and authority
 - checkpoint.md: compact architect-reviewed operational state, updated on meaningful review or decision. Use full SHA and provenance VERIFIED / REPORTED / UNKNOWN. Do not use a self-referential commit SHA; record last reviewed evidence SHA and resolve current branch HEAD from Git.
-- inbox.md: active package tasks and decisions. Architect appends. Prior commands retained for context are NOT new execution orders. Latest explicit decisions supersede earlier ones within their scope; a STOP remains until expressly released.
+- inbox.md: active package tasks and decisions. Architect appends. Prior commands retained for context are NOT new execution orders. Latest explicit decisions supersede earlier ones within their scope; an unresolved genuine fatal blocker remains until safely resolved or expressly released; routine REDs are not STOPs.
 - outbox.md: active package replies. Codex appends. No reprinting history. Intermediate progress replies do not relinquish the writer turn unless explicitly marked STOP or complete.
 - archive/index.md: immutable historical package/snapshot references (append-only). Git history is the archive; no copied megabytes. Historical decisions and replies retain their original commits and exact snapshot links. Never rotate active work.
 - evidence/: separate, selectively published review material only. Local evidence is retained; a local path/hash is not independent review. Respect any export refusal, access controls and confidentiality; no bypass.
@@ -21,7 +21,7 @@ Approved by user on 2026-11-30. Scope: mailbox infrastructure only; existing pro
 - Checkpoint changes may accompany an architect decision or review in the same commit. A rotation is permitted only at an agreed idle boundary, after completed package(s), with current active records kept exactly, verified historical links and a single atomic mailbox branch commit. Verify ancestry, path scope, active content and production HEAD afterward.
 - Never modify production or a dirty production checkout for mailbox administration. Codex must not pull/reset/rebase/stash/clean the production branch to consume mailbox. Use read-only Git object access or an existing separate mailbox workflow.
 - Routine Reply: Task ID, status (PASS/GREEN only for actually satisfied gates; PARTIAL/STOP/DEFERRED as applicable), SHA + parent, changed files, test summary and actual relevant exits, blockers/residual risks, evidence location + hashes. Retain complete raw evidence, source identity and logs locally. Suggested 20–60 lines; extend when needed for correctness. No automatic full patches, matrices, ABI dumps or stacks in outbox. This changes transport only: full diff is still required for final architect review; provide separately through authorized means when requested. Prior exact evidence obligations and STOP/deferral boundaries remain.
-- Autonomy: continue ordinary approved intermediate stages and correct proven research fixture errors with preserved RED/evidence; no unnecessary user round trips. Strict production regression, ABI, ownership, data integrity, actual natural exit, focus-capable independent preflight, frozen artifacts and exact baseline diagnostic gates remain. No retry-to-green, forced focus, blanket waiver or frozen recompile. No production push before final review and explicit approval.
+- AUTONOMOUS EXECUTION / FATAL STOP ONLY: continue approved work and autonomously diagnose/correct ordinary REDs, compile errors, ABI/runtime regressions and proven fixture errors within approved contracts, preserving original evidence. No routine approvals. New business/architecture policy is not implied; isolate the affected route and continue independent safe work. Stop the entire package only for a fatal blocker preventing further safe authorized work (crash, unrecoverable hang, evidence integrity/ownership conflict, unavailable critical environment). Explicit current desktop release and independent actual focused preflight are required before each shown group and after session change; missing release blocks shown work only, not independent offline work. Final independent review and explicit production push approval remain mandatory. Strict production regression, ABI, ownership, data integrity, actual natural exit, focus-capable independent preflight, frozen artifacts and exact baseline diagnostic gates remain. No retry-to-green, forced focus, blanket waiver or frozen recompile. No production push before final review and explicit approval.
 
 Every NEW execution or continuation decision ends with:
 ```
@@ -29,7 +29,7 @@ EXECUTE NOW.
 Start executing the approved task immediately.
 Do not stop after acknowledging or summarizing.
 No additional confirmation is required within the approved scope.
-Continue until completion or a genuine STOP condition.
+Continue until completion or a fatal blocker that prevents further safe authorized work.
 Publish actual execution results to outbox.
 ```
 
