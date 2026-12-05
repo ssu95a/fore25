@@ -224,3 +224,23 @@ Do not stop after acknowledging or summarizing.
 No additional confirmation is required within the approved scope.
 Continue until completion or a fatal blocker that prevents further safe authorized work.
 Publish actual execution results to outbox.
+
+## Decision FP-014R2 — preserve unchecked state across exact attachment lifecycle (Architect 10)
+
+Independent source review of the user-supplied 56e6164f incremental (26336 bytes, SHA-256 392E2BD5D1F637D76879D0D1267E279D9EDCF172143E71CB8C8D7F1C80F3797B) and cumulative (92965 bytes, SHA-256 AB4D00AE7EB41B254E10BD09E732FD46AF0C921B5F38765C576B9D5DA66B338D) patches: hashes and all ten existing production base blob prefixes VERIFIED, all eight common result prefixes agree. R1 persistent guard, R2 detached OK veto, R3 stock formatter/operator provenance, R4 nested pre-entry rejection latch and equal-text caret correction inspected. Runtime GREEN on 56e6164f REPORTED by final Reply dd11d4e358fb029264d29b86861732e916808e43. Publication NOT accepted.
+
+P1 source finding: StringAttachment.beforeWrite sets pending even for a canonical-equal raw write; failed validation also leaves pending=true. StringAttachment constructor initializes pending solely from !Objects.equals(property.get(), accepted.get()); isReady ignores unchecked state from retired token. Detach drops the only pending bit, reattachment can admit technical==accepted despite unchecked/rejected candidate. This contradicts already approved same-value and exact-lifecycle admission contracts. Runtime counterexample not yet executed by architect.
+
+Authorized narrow correction:
+- First preserve exact candidate class/source hashes and reproduce RED on 56e6164f. Use actual stock StringForm, accepted non-null value, raw canonical-equal write (no notification), validator rejection while candidate equals accepted, detach and reattach exact same Item/Property. Show pending save/OK bypass (direct local commit before bean/onCommit effects, actual local OK handler count), and assert rejection persists until successful applicable business validation. Include A->B->A/replacement and same-value failure path, safe clean reattachment, no extra calculator call for successfully validated unchanged accepted value. Characterize before fixing.
+- Preserve unchecked admission state across valid detach/rebind/failed installation; technical==accepted is not evidence of business success. Preserve persistent failure latch and previous accepted, exact token checks, retired owner release, Property identity and detached raw write veto. Choose minimal selected-Item-only state or equivalent; no new mandatory state on legacy controls/properties, no global registry, no generic lifecycle framework. Do not clear pending by equal write, projection or reattachment. Explicit successful validation or existing authorized recovery only.
+- Keep R1-R4, caret/selection, local-only persistence/DAO veto, legacy ABI, Cancel and replay contracts unchanged. No general conversion/LOV/adapter/ThreadPoolManager changes. Do not touch FXEcd or JInvCommon.
+- AUTONOMOUS EXECUTION / FATAL STOP ONLY. Preserve all prior evidence; ordinary REDs corrected within approved scope. Separate local correction commit on top of 56e6164f; offline build/test-compile, focused including prior R1-R4, ABI and diff check; fresh source/class/dependency hashes. Regenerate incremental patch against 56e6164f and cumulative against published b91d23e7, exact paths, sizes and hashes for user manual transfer. No patch dump to mailbox. Full final runtime gate on changed exact candidate required; current desktop release for a new run is not established (previous run completed and desktop returned). Execute independent non-shown work, obtain current explicit release before shown groups plus independent actual focused preflight. No routine STOP or additional implementation approval.
+- NO production push, NO mailbox rotation, NO cache/evidence deletion. Return compact Reply with actual results and blockers, no claimed GREEN for pending gates. Independent final review and separate explicit user push approval remain required.
+
+EXECUTE NOW.
+Start executing the approved task immediately.
+Do not stop after acknowledging or summarizing.
+No additional confirmation is required within the approved scope.
+Continue until completion or a fatal blocker that prevents further safe authorized work.
+Publish actual execution results to outbox.
