@@ -990,6 +990,77 @@ public final class ManagedBinderSmoke {
                 "OK vetoes a raw write made by a form validator after the flush");
     }
 
+    private static void verifyUncheckedReattachment() throws Exception {
+        var violations = new java.util.ArrayList<String>();
+        for (boolean rejectBeforeDetach : new boolean[]{false, true}) {
+            var form = new StringForm();
+            form.bind();
+            var entity = form.entity;
+            entity.setAutoCommit(false);
+            entity.setValue("first", "accepted");
+            var property = entity.getProperty("first");
+            int[] notifications = {0};
+            int[] commits = {0};
+            int[] calculations = {0};
+            property.addListener((observable, oldValue, newValue) -> notifications[0]++);
+            entity.addListener(new ru.inversion.fx.form.IFXEntity.IFXEntityListener<StringBean>() {
+                @Override public void onCommit(ru.inversion.fx.form.IFXEntity<StringBean> source,
+                        java.util.Map<String, ru.inversion.utils.Pair<Object, Object>> changes) {
+                    commits[0]++;
+                }
+            });
+            boolean[] reject = {true};
+            var manager = form.getValidMan();
+            manager.bindValidators2Control(form.first, (Validator<String>) value ->
+                    reject[0] ? new Validator.Result("reject", "unchecked equal candidate") : null);
+            manager.bindControls2Calculator((String value, javafx.scene.control.Control control) ->
+                    calculations[0]++, form.first);
+            form.root.getChildren().remove(form.first);
+            form.bind();
+            form.root.getChildren().add(0, form.first);
+            form.bind();
+            check(manager.validate(), "clean same-item reattachment remains admitted");
+            if (rejectBeforeDetach) {
+                property.setValue("intermediate");
+                property.setValue("accepted");
+                check(!manager.validate(), "business rejection leaves the equal A-B-A candidate unchecked");
+                var formatter = form.first.getTextFormatter();
+                form.first.setTextFormatter(new javafx.scene.control.TextFormatter<String>(change -> change));
+                form.first.setTextFormatter(formatter);
+            } else {
+                property.setValue("accepted\u0001");
+                check(notifications[0] == 0, "canonical-equal raw write fires no notification");
+                form.root.getChildren().remove(form.first);
+                form.bind();
+                form.root.getChildren().add(0, form.first);
+            }
+            form.bind();
+            check(property == entity.getProperty("first") && "accepted".equals(property.getValue())
+                            && "accepted".equals(entity.getValue("first")),
+                    "reattachment preserves property identity and equal technical/accepted values");
+            try {
+                entity.commit();
+                violations.add("commit admitted unchecked reattachment, prior rejection=" + rejectBeforeDetach);
+            } catch (IllegalStateException expected) {
+                check("".equals(entity.getBaseEntity().getFirst()) && commits[0] == 0,
+                        "pending commit veto precedes setter and onCommit");
+            }
+            if (!form.requestLocalOK() || form.okCalls != 0) {
+                violations.add("onOK reached without business validation, prior rejection=" + rejectBeforeDetach);
+            }
+            reject[0] = false;
+            check(manager.validate() && calculations[0] == 0,
+                    "successful equal validation admits the item without calculation");
+            int previousOK = form.okCalls;
+            form.requestLocalOK();
+            check(form.okCalls == previousOK + 1, "local onOK is available after successful validation");
+            entity.commit();
+            check("accepted".equals(entity.getBaseEntity().getFirst()) && commits[0] >= 1,
+                    "business admission permits normal persistence");
+        }
+        check(violations.isEmpty(), "unchecked state survives reattachment: " + violations);
+    }
+
     private static void verifyValidatedLocalPersistence() throws Exception {
         var form = new StringForm();
         form.bind();
@@ -1178,6 +1249,9 @@ public final class ManagedBinderSmoke {
             } else if (args.length == 1 && "fp014c-admission".equals(args[0])) {
                 OfflineApp.install();
                 verifyValidatedFormAdmission();
+            } else if (args.length == 1 && "fp014r2".equals(args[0])) {
+                OfflineApp.install();
+                verifyUncheckedReattachment();
             } else if (args.length == 1 && "fp014d".equals(args[0])) {
                 OfflineApp.install();
                 verifyValidatedLocalPersistence();

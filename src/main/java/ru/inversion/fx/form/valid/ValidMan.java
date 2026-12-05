@@ -263,8 +263,15 @@ public class ValidMan implements Serializable {
     /** Registers the exact Binder-owned ordinary String editor. */
     public StringAttachment attachStringEditor(JInvTextField control, ForeProperty<String> property,
             Supplier<String> accepted, Consumer<String> accept, BooleanSupplier failed, Runnable fail) {
+        return attachStringEditor(control, property, accepted, accept, failed, fail, false);
+    }
+
+    public StringAttachment attachStringEditor(JInvTextField control, ForeProperty<String> property,
+            Supplier<String> accepted, Consumer<String> accept, BooleanSupplier failed, Runnable fail,
+            boolean pendingWhenDetached) {
         configureStringEditors();
-        StringAttachment attachment = new StringAttachment(control, property, accepted, accept, failed, fail);
+        StringAttachment attachment = new StringAttachment(control, property, accepted, accept, failed, fail,
+                pendingWhenDetached);
         if (stringEditors.putIfAbsent(control, attachment) != null) {
             throw new IllegalStateException("Validated editor already attached");
         }
@@ -294,14 +301,15 @@ public class ValidMan implements Serializable {
         private boolean restoring;
 
         private StringAttachment(JInvTextField control, ForeProperty<String> property,
-                Supplier<String> accepted, Consumer<String> accept, BooleanSupplier failed, Runnable fail) {
+                Supplier<String> accepted, Consumer<String> accept, BooleanSupplier failed, Runnable fail,
+                boolean pendingWhenDetached) {
             this.control = control;
             this.property = property;
             this.accepted = accepted;
             this.accept = accept;
             this.failed = failed;
             this.fail = fail;
-            pending = !Objects.equals(property.get(), accepted.get());
+            pending = pendingWhenDetached || !Objects.equals(property.get(), accepted.get());
             focusListener = (observable, previous, focused) -> {
                 if (!focused && !Controls.<Boolean>getProperty(control, CONTROL_FOCUS_LISTENER, false)) {
                     validateOnFocusLost(control, false);
@@ -362,6 +370,11 @@ public class ValidMan implements Serializable {
         private boolean isReady() {
             return !pending && !failed.getAsBoolean() && !isInErrorState(control)
                     && Objects.equals(property.get(), accepted.get());
+        }
+
+        /** Unchecked state to carry forward when Binder releases this exact attachment. */
+        public boolean hasPendingValidation() {
+            return pending;
         }
 
         public boolean admitted() {

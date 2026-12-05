@@ -38,6 +38,7 @@ public class FXEntity<T> implements IFXEntity<T> {
         String accepted;
         ValidMan.StringAttachment owner;
         boolean failed;
+        boolean pendingWhenDetached;
 
         ValidatedString(ForeProperty<String> property) {
             this.property = property;

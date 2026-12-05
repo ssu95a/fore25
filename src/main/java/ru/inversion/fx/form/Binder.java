@@ -344,7 +344,8 @@ public class Binder {
                     }
                     validatedOwner = manager.attachStringEditor((JInvTextField) field, validatedString.property,
                             () -> validatedString.accepted, value -> validatedString.accepted = value,
-                            () -> validatedString.failed, () -> validatedString.failed = true);
+                            () -> validatedString.failed, () -> validatedString.failed = true,
+                            validatedString.pendingWhenDetached);
                     validatedString.owner = validatedOwner;
                     stringProjection = new StringProjection((JInvTextField) field, validatedString.property, this::invalidate);
                     stringProjection.attach();
@@ -384,6 +385,7 @@ public class Binder {
         @SuppressWarnings({"rawtypes", "unchecked"})
         void detach() {
             if (validatedOwner != null && validatedString.owner == validatedOwner) {
+                validatedString.pendingWhenDetached = validatedOwner.hasPendingValidation();
                 validatedString.owner = null;
                 validatedOwner.close();
             }
