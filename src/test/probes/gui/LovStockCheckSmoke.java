@@ -174,6 +174,10 @@ public final class LovStockCheckSmoke {
             explicitSetter(lov, jdbc);
             return;
         }
+        if (mode.startsWith("callback-")) {
+            callbackRestoration(lov, jdbc, mode);
+            return;
+        }
 
         lov.valueProperty().set("K");
         require(lov.checkValue("K", true) && jdbc.binds.size() == 1 && lov.getEntityValue() != null,
@@ -255,6 +259,80 @@ public final class LovStockCheckSmoke {
                 "equal empty scalar preserves the legacy no-query path");
         require(jdbc.connectionCloses == 0, "borrowed connection was never closed");
         System.out.printf("LOV-003 PASS queries=%d prepares=%d closes=%d%n", queries, jdbc.prepares, jdbc.closes);
+    }
+
+    private static void callbackRestoration(JInvEntityLov<Row, String> lov, Jdbc jdbc, String mode)
+            throws ReflectiveOperationException {
+        var target = new SimpleStringProperty();
+        var changes = new ArrayList<String>();
+        target.addListener((observable, before, value) -> changes.add(value));
+        lov.bindProperty(target, Row::getTitle);
+        lov.setValue("K");
+        var previous = lov.getEntityValue();
+        require(jdbc.binds.size() == 1 && previous != null && "first".equals(target.get())
+                && "K".equals(lov.getValue()), "prior row, scalar and target published");
+        jdbc.title = "fresh";
+
+        if (mode.equals("callback-replacement")) {
+            javafx.util.Callback<Row, String> replacement = Row::getId;
+            lov.setValueCallback(row -> {
+                lov.setValueCallback(replacement);
+                return row.getId();
+            });
+            require(!lov.checkValue("K", true) && jdbc.binds.size() == 2 && lov.getEntityValue() != previous
+                    && "fresh".equals(target.get()) && lov.getValueCallback() == replacement,
+                    "genuine callback replacement rejects stale success");
+            require(lov.checkValue("K", true) && jdbc.binds.size() == 3,
+                    "next check queries with the replacement");
+            System.out.println("LOV-003B CALLBACK PASS " + mode);
+            return;
+        }
+
+        var configuredCallback = ru.inversion.fx.form.lov.AbstractEntityLovBase.class
+                .getDeclaredField("valueCallback");
+        configuredCallback.setAccessible(true);
+        lov.setValueCallback(null);
+        int before = jdbc.binds.size();
+        boolean explicit = mode.equals("callback-refresh");
+        if (!explicit) {
+            before++;
+            require(lov.checkValue("K", false) && jdbc.binds.size() == before
+                    && lov.getEntityValue() == previous && changes.equals(List.of("first"))
+                    && configuredCallback.get(lov) == null, "false check queries without publication or restoration");
+        }
+        boolean accepted = false;
+        JInvLovException failure = null;
+        try {
+            if (explicit) {
+                lov.setValue("K");
+                accepted = true;
+            } else {
+                accepted = lov.checkValue("K", true);
+            }
+        } catch (JInvLovException ex) {
+            failure = ex;
+        }
+        var restored = configuredCallback.get(lov);
+        require(jdbc.binds.size() == before + 1 && lov.getEntityValue() != previous
+                && "K".equals(lov.getValue()) && changes.equals(List.of("first", "fresh"))
+                && restored != null, "restored callback published the new row and target once");
+        System.out.printf("result=%s exception=%s queries=%d%n", accepted,
+                failure == null ? "none" : failure.getClass().getSimpleName(), jdbc.binds.size() - before);
+        require(accepted && failure == null, "lazy default restoration must report success: " + mode);
+        require(lov.getValueCallback() == restored, "restored default instance stays configured");
+
+        before = jdbc.binds.size();
+        lov.setValueCallback(null);
+        if (explicit) {
+            lov.setValue(null);
+            require(configuredCallback.get(lov) == null, "explicit null does not initialize the callback");
+        } else {
+            require(lov.checkValue(null, true) && configuredCallback.get(lov) != null,
+                    "publishing null can restore the standard callback");
+        }
+        require(jdbc.binds.size() == before && lov.getEntityValue() == null && lov.getValue() == null
+                && target.get() == null && changes.size() == 3, "null clears once without SQL");
+        System.out.println("LOV-003B CALLBACK PASS " + mode);
     }
 
     private static void explicitSetter(JInvEntityLov<Row, String> lov, Jdbc jdbc) throws Exception {

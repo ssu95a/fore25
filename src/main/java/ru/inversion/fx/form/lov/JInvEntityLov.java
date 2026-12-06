@@ -159,7 +159,7 @@ public class JInvEntityLov<P, T> extends AbstractEntityLovBase<P, T> {
     @Override
     public Callback<P, T> getValueCallback() {
         if (super.getValueCallback() == null) {
-            super.setValueCallback( param -> {
+            restoreDefaultValueCallback( param -> {
                 try {
                     return param == null ? null : (T) getColumnValue().getColumnValue(param);
                 } catch (Throwable th) {

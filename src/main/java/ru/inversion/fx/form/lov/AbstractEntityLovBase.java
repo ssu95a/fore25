@@ -355,6 +355,13 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
         resetDefaultCheckResult();
     }
 
+    final void restoreDefaultValueCallback(Callback<P, T> defaultCallback) {
+        if (valueCallback == null) {
+            // The caller's reset already invalidated the check. Resolving the default is part of publication.
+            valueCallback = defaultCallback;
+        }
+    }
+
 
 
     private String sceneFileName;
