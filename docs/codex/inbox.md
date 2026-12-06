@@ -116,3 +116,19 @@ Do not stop after acknowledging or summarizing.
 No additional confirmation is required within the approved scope.
 Continue until completion or a fatal blocker that prevents further safe authorized work.
 Publish actual execution results to outbox.
+
+
+## Decision LOV-003B — preserve lazy default value callback restoration (Architect 10)
+
+Independent review of LOV-003A incremental (23261 bytes SHA-256 e2de18306bcd14f1801c6510a5cc6cdd16091b9ef4032ab8cafaf4c48086863b) and cumulative (44225 bytes SHA-256 ca106bd28a43b0e09cebecdf213ffe976d45966748fca0431938492f11a57eb7) verified hashes, all three incremental base/result blob identities against previous/current cumulative. Main implementation direction accepted. Exact local parent 4cf5a16b58c6431c4e4e7278a802a9d4f16a512f; published base 85232c11f1f88f7158facfff7ae1c89fb9a18655. Final acceptance pending one narrow compatibility correction.
+
+P1 source counterexample: public setValueCallback(null) is followed by stock setValue(id) (or checkValue(id,true)). Existing JInvEntityLov.getValueCallback() lazily installs its standard callback via super.setValueCallback if null (unchanged baseline source). That setter now invokes resetDefaultCheckResult -> StockCheck.invalidate -> interrupted |= checking. On a successful query the lazy restoration occurs inside publishEntity, marks its own operation interrupted, and produces false/throws JInvLovException despite publishing the row/targets. This is a source-derived counterexample, not independently executed. Reproduce on exact parent using existing offline controlled JDBC fixture, both explicit refresh and ordinary publishing check; confirm actual prior state, query count, row/target publication, exception/boolean. Preserve RED evidence. Resolve normal stock callback initialization before active publication/check state, or an equivalently minimal solution that distinguishes internal lazy restoration from genuine callback replacement. Preserve legacy virtual hooks and lazy default restoration, no extra SQL or fake notifications. Genuine callback replacement/reentrant rejection/config change during operation MUST still reject stale success. Check null clear, false check (no publication), same key refresh, callback reset and actual replacement during publication. If the proposed counterexample does not reproduce, report why with exact evidence rather than force a fix. No general R02 redesign.
+
+Use AUTONOMOUS EXECUTION / FATAL STOP ONLY. Preserve existing LOV-003/003A behavior and evidence, no unrelated work, no production push, no dependency change. Offline build, ABI, retained frozen LOV-002 probes, affected stock probes and actual natural exits. Current desktop release NOT established; do not run shown groups without explicit current user release and independent focused preflight. Prepare final cumulative gate plan, no redundant broad reruns now. Separate local correction commit if needed, exact hashes/paths/sizes for incremental against 4cf5a16b58c6431c4e4e7278a802a9d4f16a512f and cumulative against published base, compact Reply with actual results and remaining gates. Return writer turn after available work. Final acceptance and explicit production push approval still required.
+
+EXECUTE NOW.
+Start executing the approved task immediately.
+Do not stop after acknowledging or summarizing.
+No additional confirmation is required within the approved scope.
+Continue until completion or a fatal blocker that prevents further safe authorized work.
+Publish actual execution results to outbox.
