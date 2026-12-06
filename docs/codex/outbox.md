@@ -71,3 +71,22 @@ Review artifacts under `D:\Java\Projects\fore25\target\lov-003a`:
 - `cumulative.patch`, 44225 bytes, SHA-256 `ca106bd28a43b0e09cebecdf213ffe976d45966748fca0431938492f11a57eb7`.
 - `artifact-sha256.csv`, SHA-256 `5fb27d705ad238125f9b9487b76f002c30548446b774594a07dff05e8e00467f`.
 The manifest covers candidate source/classes, original REDs, runner and child outputs, and probe hashes.
+
+## Reply LOV-003B — preserve lazy default callback restoration
+
+Local correction ready for independent review. Writer turn returns to Architect. Published production remains `85232c11f1f88f7158facfff7ae1c89fb9a18655`. The branch is clean and ahead five commits.
+
+- Review parent `4cf5a16b58c6431c4e4e7278a802a9d4f16a512f`.
+- Correction and final local HEAD `8559701df6e07ab4f16978667a974e8502c40afc`, parent `4cf5a16b58c6431c4e4e7278a802a9d4f16a512f`.
+
+On exact parent bytecode (1,142 class hashes matched), both JDBC-proxy REDs started with an existing published row and then did exactly one same-key lookup after the callback reset. Both installed a fresh instance and updated the dependent target once. Explicit setValue threw JInvLovException and ordinary publishing check returned false. Both child exits 1. Genuine replacement during a callback rejected stale success on the parent and on the correction.
+
+Default resolution now fills the empty internal callback slot. The public setter continues to invalidate the operation on each replacement/reset. The two REDs now succeed with one query each and one dependent notification. The false check has no publication or default initialization. Explicit null clears without SQL and without initializing the callback; a publishing null check can restore the standard callback and clears without SQL. Reentrant rejection, configuration change and incomplete internal publication regressions passed.
+
+Offline Maven test-compile, diff check and the byte-for-byte comparison of 53 ABI entries passed. 171 dependency hashes and all 58 frozen LOV-002 class hashes matched. Eleven non-shown stock modes and three original frozen probes exited naturally with child 0 and runner 0 on the candidate. Controlled JDBC only. Oracle/PostgreSQL remains UNKNOWN. No shown group or cumulative 80-mode/frozen ACT-016/WAIT gate was run in this slice. Final gate plan includes isolated outputs, candidate-specific hashes, independent focused preflight per shown group and separate child/runner exits. Final acceptance and explicit production push approval remain pending.
+
+Review artifacts under `D:\Java\Projects\fore25\target\lov-003b`:
+- `cumulative.patch`, 49399 bytes, SHA-256 `0798ff2343353c7f016e990f6b97fccc3cbd59d2f3a16e61c62882256b44e24e`.
+- `incremental.patch`, 6668 bytes, SHA-256 `524024af8ce909c4ba62464b027f96b23bc6a98fe106184fdb017a5dc588e54a`.
+- `artifact-sha256.csv`, SHA-256 `36482c42a55db6b93fb3660f0b7fd2264be0edfdf10930a989b8c5190d052268`.
+`Final-gate-plan.txt` and the manifest link the raw outputs, original RED source and candidate identity evidence.
