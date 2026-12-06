@@ -341,6 +341,23 @@ public final class LovStockCheckSmoke {
                 require(validator.validate(null) == null && lov.getValue() == null && jdbc.binds.size() == 1,
                         "optional live null publication clears without a query");
             }
+            case "admission-null-publication" -> {
+                require(lov.checkValue(null, false) && Long.valueOf(1).equals(lov.getValue()),
+                        "null check without publication preserves the prior scalar");
+                require(lov.checkValue(null, true) && lov.getValue() == null,
+                        "ordinary null publication clears the scalar");
+                lov.setValue(1L);
+                lov.valueProperty().addListener((observable, before, value) -> {
+                    if (value == null) {
+                        lov.setValue(2L);
+                    }
+                });
+                boolean rejected = validator.validate(null) != null;
+                System.out.printf("null publication: rejected=%s value=%s queries=%d%n",
+                        rejected, lov.getValue(), jdbc.binds.size());
+                require(rejected && Long.valueOf(2).equals(lov.getValue()) && jdbc.binds.size() == 1,
+                        "null publication rejects a restored nonnull scalar without SQL or rollback");
+            }
             case "admission-closed-null" -> {
                 lov.close();
                 lov.setTaskContext(null);

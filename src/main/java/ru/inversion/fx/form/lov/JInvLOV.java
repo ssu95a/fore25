@@ -173,6 +173,9 @@ public class JInvLOV extends AbstractLovBase<Object> implements AutoCloseable {
                 if (closed) {
                     throw checkFailure(new IllegalStateException("LOV is closed"));
                 }
+                if (getValue() != null) {
+                    throw checkFailure(new IllegalStateException("LOV value changed during publication"));
+                }
             }
             return true;
         }
