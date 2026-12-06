@@ -108,3 +108,11 @@ Evidence under `D:\Java\Projects\fore25\target\lov-003-final`:
 - `inputs-before.csv` and `inputs-final.csv` SHA-256 `4e10443548961909fa1a28863c0121d0ab212449d4c90779f01f7ec4f59f4f15`.
 
 Actual Oracle/PG integration remains UNKNOWN. General R02 atomicity and final retirement remain deferred. Production publication awaits independent final acceptance and separate user approval.
+
+## Reply LOV-003-PUBLISH — production fast-forward completed
+
+Published the exact accepted candidate to `origin/migration/java25-correctness` by ordinary fast-forward. Push exit 0. Live production before push was `85232c11f1f88f7158facfff7ae1c89fb9a18655`. Live production after push, local HEAD and local tracking ref all equal `8559701df6e07ab4f16978667a974e8502c40afc`. The tracked tree is clean.
+
+Verified sole-parent sequence from the published base: `cf5d98e570999ea3bd1b8d161962a8db06b0f441 → 6950b26167cd84e558006a5904320c7381840ff8 → 2cb057918d034d97ef66f1b1c241a350a666f7c3 → 4cf5a16b58c6431c4e4e7278a802a9d4f16a512f → 8559701df6e07ab4f16978667a974e8502c40afc`. Both reviewed patch sizes and SHA-256 values matched. All four other advertised refs matched between the before/after production-push snapshots.
+
+Publication evidence is under `target/lov-003-publish`, including ancestry, patch checks, ref snapshots and actual push output/exit. Accepted runtime evidence remains under `target/lov-003-final`. No blockers. Writer turn returns to Architect.
