@@ -132,3 +132,21 @@ Do not stop after acknowledging or summarizing.
 No additional confirmation is required within the approved scope.
 Continue until completion or a fatal blocker that prevents further safe authorized work.
 Publish actual execution results to outbox.
+
+
+## Decision LOV-003-FINAL — exact-candidate cumulative regression (Architect 10)
+
+Independent source review ACCEPTED LOV-003/003A/003B at 8559701df6e07ab4f16978667a974e8502c40afc; final runtime acceptance pending. User explicitly releases desktop for all remaining final shown regression groups. Published base 85232c11f1f88f7158facfff7ae1c89fb9a18655. Latest reviewed Reply e09d07822cd3a6a204fca842928e09b0e61830c4. Preserve reviewed implementation and previous evidence; no new feature work and NO production push.
+
+- Verify exact clean local candidate, branch migration/java25-correctness, remote baseline, five sole-parent commits, exact reviewed cumulative patch 49399 bytes SHA-256 0798ff2343353c7f016e990f6b97fccc3cbd59d2f3a16e61c62882256b44e24e and incremental 6668 bytes SHA-256 524024af8ce909c4ba62464b027f96b23bc6a98fe106184fdb017a5dc588e54a. Verify actual candidate class/source/dependency hashes and frozen identities against retained evidence. Reuse completed valid candidate-specific offline evidence; no unnecessary rebuild or repeated implementation.
+- Execute remaining final gates from Final-gate-plan.txt on exact candidate: nine relevant shown LOV probes, full cumulative GUI matrix 80/80, original frozen ACT-016 4/4 and external WAIT. Preserve LOV-002 original frozen binaries (58 classes) and ABI baseline 53 entries, previous 11 stock + 3 frozen non-shown results, 171 dependency hashes; rerun only where final identity or coverage requires it. Record actual complete results, no inferred GREEN. Independent actual focused preflight per shown group and after any desktop session change. Current user release applies to the whole final run; no routine re-approval between groups. No Robot or native chooser/operator interaction beyond authorized existing automated groups.
+- Isolated outputs, pre/post source/class/resource/dependency/frozen input manifests, exact approved TextAreaSkin baseline diagnostics only. Preserve every RED, natural child and runner exits separately, actual focus, assertion/mode totals, raw stderr/stdout, timings and timeouts. No force focus, retry-to-green, weaker assertions, dependency downloads, Maven clean, cache/evidence deletion or frozen consumer recompilation. No real DB calls. Do not treat unexplained diagnostics as baseline.
+- AUTONOMOUS EXECUTION / FATAL STOP ONLY. Investigate and correct routine failures within already approved scope; if a production correction is necessary, preserve old evidence, create separate local commit, regenerate exact patches/hashes and rerun affected/final gates on new exact candidate. Such a changed candidate requires new independent source review before publication. No new business/architecture policy without approval; isolate any such route and continue independent work. Stop only when further safe authorized work is impossible.
+- Compact final Reply with exact commit/parent chain, clean local and remote state, source/class/dependency/frozen identity checks, preflights, actual per-group counts/exits, all RED/diagnostic dispositions, evidence paths/hashes, remaining UNKNOWNs. Return writer turn to architect after completion. Oracle/PG actual integration, general R02 atomicity and final retirement remain deferred; no LOV-004 yet. Production publication requires separate explicit user approval after final acceptance.
+
+EXECUTE NOW.
+Start executing the approved task immediately.
+Do not stop after acknowledging or summarizing.
+No additional confirmation is required within the approved scope.
+Continue until completion or a fatal blocker that prevents further safe authorized work.
+Publish actual execution results to outbox.
