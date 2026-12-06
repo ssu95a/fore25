@@ -434,8 +434,9 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
     }
 
     @Override
-    boolean checkEqualCandidate(BiPredicate<T, Boolean> check) {
-        return usesStockCheck() && (check == null || check == stockCheck);
+    boolean checkEqualCandidate(T candidate, BiPredicate<T, Boolean> check) {
+        return usesStockCheck() && (check == null || check == stockCheck)
+                && (!(candidate instanceof String text) || !text.isEmpty());
     }
 
     @Override

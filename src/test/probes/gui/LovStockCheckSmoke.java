@@ -226,6 +226,9 @@ public final class LovStockCheckSmoke {
         int queries = jdbc.binds.size();
         require(lov.checkValue(null, true) && lov.getEntityValue() == null && jdbc.binds.size() == queries,
                 "null clears without querying");
+        lov.setValue("");
+        require(lov.checkValue("", true) && jdbc.binds.size() == queries,
+                "equal empty scalar preserves the legacy no-query path");
         require(jdbc.connectionCloses == 0, "borrowed connection was never closed");
         System.out.printf("LOV-003 PASS queries=%d prepares=%d closes=%d%n", queries, jdbc.prepares, jdbc.closes);
     }
