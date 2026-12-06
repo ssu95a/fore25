@@ -47,3 +47,27 @@ Review artifacts under `D:\Java\Projects\fore25\target\lov-003`:
 - `incremental-02.patch`, 2866 bytes, SHA-256 `52d1ca246b9c203a704c3b268c7e7139b54ffe53734905d85f533c020a74a437`.
 - `cumulative.patch`, 30418 bytes, SHA-256 `9093b63fa232cda95f1c31e022f2d4d9fb8c2cc0379e454a019e1809a171e6cf`.
 - `artifact-sha256.csv`, SHA-256 `cca90d84ab0171215ec24c1896e253c5b5d7299fccbcf987e7209bcf696e6f25`. See candidate class/source manifests, ABI, JInvCommon bytecode and raw runner/child logs.
+
+## Reply LOV-003A — stock Entity LOV refresh and publication admission
+
+Local candidate ready for independent review. Writer turn returns to Architect. Published production remains `85232c11f1f88f7158facfff7ae1c89fb9a18655`. The checked-out branch is clean and ahead four commits.
+
+- Review parent `6950b26167cd84e558006a5904320c7381840ff8` (parent `cf5d98e570999ea3bd1b8d161962a8db06b0f441`).
+- Correction `2cb057918d034d97ef66f1b1c241a350a666f7c3`, parent `6950b26167cd84e558006a5904320c7381840ff8`.
+- Explicit refresh and final HEAD `4cf5a16b58c6431c4e4e7278a802a9d4f16a512f`, parent `2cb057918d034d97ef66f1b1c241a350a666f7c3`.
+
+A. Stock checks reject known incomplete or interrupted publication, altered configuration and loss of the current row or dataset. The three original REDs reproduced unconditional true after a WHERE change, rejected nested check and internal bound-property failure reported by JavaFX. The successful non-cacheable control remained true. All four passed on the correction and on the final candidate. The check cannot observe every arbitrary external listener exception and does not roll back callbacks that already ran.
+
+B. The final setter routes an explicit stock default-check call through the existing owned dataset. Same and different key each execute one query. A same-key equal POJO is installed with fresh identity and updates each tracked target once, with ordinary JavaFX equality semantics for external ChangeListeners. Metadata-backed Binder/FXEntity wrote the updated dependent field. Explicit null clears once without SQL, including an already-null entity with a raw scalar. Missing row and query failure throw JInvLovException and preserve the prior published state. Bound properties reject explicit refresh before SQL. Raw property edits/bindings, explicit custom-predicate/subclass setters and internal scalar projection retain their corresponding legacy routes. The actual choice result handler and direct setEntityValue published equal-key rows without queries or duplicate target notifications. The modal/native chooser itself was outside this fixture.
+
+The setter RED on the correction parent was child 1 at the first lookup assertion. Final setter mode was child 0 with 6 queries, 6 prepares and 6 closes. The original freshness fixture reported 14 queries, 15 prepares and 15 closes. Ownership retained 1 displaced owned close, 1 failing close attempt and 0 borrowed closes. These counters come from the installed SQLDataSet/reader and controlled JDBC. No real Oracle or PostgreSQL validation. Final retirement and general R02 atomicity remain deferred.
+
+Exact candidate gates: offline Maven test-compile and diff check passed. All 53 LOV-002 ABI entries matched byte-for-byte, 58 retained LOV-002 class hashes and 171 dependency hashes matched. Eight focused non-shown modes and three original frozen probes exited 0 with runners 0. Focused desktop preflight passed in one pulse, JVM/runner 0. All nine relevant shown regression probes and their runner exited 0. No Robot or production push. ACT-016 artifacts were preserved and the unrelated cumulative matrix was not rerun.
+
+Review artifacts under `D:\Java\Projects\fore25\target\lov-003a`:
+- `correction.patch`, 5264 bytes, SHA-256 `0afa5bc2f0934253a4d1a846bf5294d7c32eb19a2b770bbaca4aa1368c47c576`.
+- `explicit-setter.patch`, 20367 bytes, SHA-256 `2570d5cd26996c6515d7fb719c806bafea604d1601f43b8b148f2e31c3e98b75`.
+- `incremental.patch`, 23261 bytes, SHA-256 `e2de18306bcd14f1801c6510a5cc6cdd16091b9ef4032ab8cafaf4c48086863b`.
+- `cumulative.patch`, 44225 bytes, SHA-256 `ca106bd28a43b0e09cebecdf213ffe976d45966748fca0431938492f11a57eb7`.
+- `artifact-sha256.csv`, SHA-256 `5fb27d705ad238125f9b9487b76f002c30548446b774594a07dff05e8e00467f`.
+The manifest covers candidate source/classes, original REDs, runner and child outputs, and probe hashes.
