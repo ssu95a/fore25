@@ -3,6 +3,7 @@ package ru.inversion.fx.form.lov;
 import javafx.beans.property.Property;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.beans.property.StringProperty;
+import ru.inversion.dataset.IParameters;
 import ru.inversion.dataset.parser.SQLParser;
 import ru.inversion.fx.app.BaseApp;
 import ru.inversion.fx.app.es.JInvErrorService;
@@ -159,15 +160,19 @@ public class JInvLOV extends AbstractLovBase<Object> implements AutoCloseable {
         if (getClass() != JInvLOV.class || (check != null && check != defaultCheck)) {
             return null;
         }
-        List<JInvLOVColumn> columns = getColumnList();
         JInvLOVColumn column = getValueColumn();
-        if (column == null || columns.getFirst() != column || getTaskContext() == null
-                || getSqlSelect() == null || getSqlSelect().isBlank()) {
+        if (!isCoherentColumn(column)) {
             return null;
+        }
+        if (closed) {
+            throw checkFailure(new IllegalStateException("LOV is closed"));
         }
         if (candidate == null) {
             if (publish && getValue() != null) {
                 setValue(null);
+                if (closed) {
+                    throw checkFailure(new IllegalStateException("LOV is closed"));
+                }
             }
             return true;
         }
@@ -186,35 +191,79 @@ public class JInvLOV extends AbstractLovBase<Object> implements AutoCloseable {
             if (column == null) {
                 throw new IllegalStateException(fore.getString("NE_OPREDELENY_STOLBCY_DLYA_LOV"));
             }
+            QueryDefinition definition = null;
+            if (getClass() == JInvLOV.class && isCoherentColumn(column) && usesDefaultCheck(defaultCheck)) {
+                definition = new QueryDefinition(getTaskContext(), column, column.getColumnName(),
+                        column.getColumnClass(), getSqlSelect(), getParameters());
+                if (definition.context() == null || definition.sql() == null || definition.sql().isBlank()) {
+                    throw new IllegalStateException("LOV requires a task context and SQL");
+                }
+            }
             Object value = TypeConverter.convert(candidate, column.getColumnClass());
             List<Function> parameters = new ArrayList<>();
-            String source = new SQLParser(getSqlSelect()).prepareActualSqlEx(getParameters(), parameters);
-            TaskContext context = getTaskContext();
+            String source = new SQLParser(definition == null ? getSqlSelect() : definition.sql())
+                    .prepareActualSqlEx(definition == null ? getParameters() : definition.parameters(), parameters);
+            TaskContext context = definition == null ? getTaskContext() : definition.context();
             String selectExists = getClass() == JInvLOV.class && context.isPostgreSql()
                     ? "select 1 where exists " : "select 1 from dual where exists ";
             String sql = selectExists + "( select 1 from (" + source
-                    + ") q where q." + column.getColumnName() + "= ?)";
+                    + ") q where q." + (definition == null ? column.getColumnName() : definition.columnName()) + "= ?)";
             boolean found;
-            requireOpen();
+            requireCurrent(definition);
             try (PreparedStatement statement = context.getConnection().prepareStatement(sql)) {
                 int index = 1;
                 for (Function parameter : parameters) {
                     statement.setObject(index++, parameter.apply(null));
                 }
                 statement.setObject(index, value);
-                requireOpen();
+                requireCurrent(definition);
                 try (ResultSet result = statement.executeQuery()) {
                     found = result.next();
                 }
             }
-            requireOpen();
-            if (found && publish && !Objects.equals(value, getValue())) {
-                setValue(value);
+            requireCurrent(definition);
+            if (found && publish) {
+                if (!Objects.equals(value, getValue())) {
+                    requireCurrent(definition);
+                    setValue(value);
+                }
+                if (!Objects.equals(value, getValue())) {
+                    throw new IllegalStateException("LOV value changed during publication");
+                }
+                requireCurrent(definition);
             }
             return found;
         } catch (Throwable failure) {
-            throw new JInvLovException(fore.getString("OSHIBKA_PRI_PROVERKE_ZNACHENIYA"), failure);
+            throw checkFailure(failure);
         }
+    }
+
+    private record QueryDefinition(TaskContext context, JInvLOVColumn column, String columnName,
+            Class<?> columnClass, String sql, IParameters parameters) {
+    }
+
+    private boolean isCoherentColumn(JInvLOVColumn column) {
+        return column != null && !getColumnList().isEmpty() && getColumnList().getFirst() == column;
+    }
+
+    private void requireCurrent(QueryDefinition definition) {
+        requireOpen();
+        if (definition == null) {
+            return;
+        }
+        JInvLOVColumn column = getValueColumn();
+        if (definition.context() != getTaskContext() || !isCoherentColumn(column)
+                || definition.column() != column || !Objects.equals(definition.columnName(), column.getColumnName())
+                || definition.columnClass() != column.getColumnClass()
+                || !Objects.equals(definition.sql(), getSqlSelect()) || definition.parameters() != getParameters()
+                || !usesDefaultCheck(defaultCheck)) {
+            throw new IllegalStateException("LOV configuration changed during validation");
+        }
+        requireOpen();
+    }
+
+    private JInvLovException checkFailure(Throwable failure) {
+        return new JInvLovException(fore.getString("OSHIBKA_PRI_PROVERKE_ZNACHENIYA"), failure);
     }
 
     private void requireOpen() {

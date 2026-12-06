@@ -81,6 +81,7 @@ public final class LovStockCheckSmoke {
         int connectionCloses;
         boolean miss;
         boolean reject;
+        Runnable beforeResult = () -> {};
         String id = "K";
         String title = "first";
 
@@ -113,6 +114,7 @@ public final class LovStockCheckSmoke {
                         for (int i = 1; i <= values.size(); i++) ordered.add(values.get(i));
                         binds.add(ordered);
                         if (reject) throw new SQLException("fixture query failure");
+                        beforeResult.run();
                     }
                     yield rows(session);
                 }
@@ -164,6 +166,10 @@ public final class LovStockCheckSmoke {
             return defaultValue(m.getReturnType());
         }));
         var context = new TaskContext();
+        if (mode.startsWith("admission-")) {
+            scalarAdmission(context, jdbc, mode);
+            return;
+        }
         if (mode.equals("scalar-dispatch")) {
             scalarDispatch(context, jdbc);
             return;
@@ -301,6 +307,106 @@ public final class LovStockCheckSmoke {
                 "equal empty scalar preserves the legacy no-query path");
         require(jdbc.connectionCloses == 0, "borrowed connection was never closed");
         System.out.printf("LOV-003 PASS queries=%d prepares=%d closes=%d%n", queries, jdbc.prepares, jdbc.closes);
+    }
+
+    private static void scalarAdmission(TaskContext context, Jdbc jdbc, String mode) throws Exception {
+        var lov = new JInvLOV();
+        lov.setTaskContext(context);
+        var source = "select ID from LOV_SOURCE where DEP = :dep and :dep = DEP";
+        lov.setSqlSelect(source);
+        lov.addColumn("ID", Long.class, "ID", 80, null);
+        lov.setParameters(ParametersByName.of(Map.of("dep", "initial")));
+        var field = new JInvTextField();
+        field.setLOV(lov, true);
+        var validator = new LovValidator(field);
+        require(validator.validate(1L) == null && jdbc.binds.size() == 1
+                && Long.valueOf(1).equals(lov.getValue()), "configured scalar establishes prior value");
+        switch (mode) {
+            case "admission-sql", "admission-context" -> {
+                if (mode.equals("admission-sql")) {
+                    lov.setSqlSelect(" ");
+                } else {
+                    lov.setTaskContext(null);
+                }
+                boolean rejected = validator.validateOnOk(1L) != null;
+                rejected &= validator.validateOnOk(2L) != null;
+                rejected &= validator.validate(1L) != null;
+                rejected &= validator.validate(2L) != null;
+                System.out.printf("invalid configuration: rejected=%s value=%s queries=%d%n",
+                        rejected, lov.getValue(), jdbc.binds.size());
+                require(rejected && jdbc.binds.size() == 1 && Long.valueOf(1).equals(lov.getValue()),
+                        "invalid configuration rejects both true and false, equal and unequal");
+                require(validator.validateOnOk(null) == null && jdbc.binds.size() == 1
+                        && Long.valueOf(1).equals(lov.getValue()), "optional live null check needs no query");
+                require(validator.validate(null) == null && lov.getValue() == null && jdbc.binds.size() == 1,
+                        "optional live null publication clears without a query");
+            }
+            case "admission-closed-null" -> {
+                lov.close();
+                lov.setTaskContext(null);
+                require(validator.validate(null) != null && validator.validateOnOk(null) != null
+                        && validator.validate(2L) != null && Long.valueOf(1).equals(lov.getValue())
+                        && jdbc.binds.size() == 1, "closed stock scalar rejects null and invalid configuration without publishing");
+            }
+            case "admission-bind" -> {
+                for (String mutation : List.of("SQL", "context", "column", "parameters")) {
+                    lov.setSqlSelect(source);
+                    lov.setTaskContext(context);
+                    lov.getColumnList().getFirst().setColumnName("ID");
+                    int[] invocations = {0};
+                    lov.setParameters(ParametersByName.of(name -> {
+                        if (++invocations[0] == 1) {
+                            switch (mutation) {
+                                case "SQL" -> lov.setSqlSelect("select ID from REPLACEMENT");
+                                case "context" -> lov.setTaskContext(null);
+                                case "column" -> lov.getColumnList().getFirst().setColumnName("OTHER");
+                                case "parameters" -> lov.setParameters(ParametersByName.of(Map.of("dep", "new")));
+                            }
+                        }
+                        return "old";
+                    }));
+                    boolean rejected = validator.validate(2L) != null;
+                    System.out.printf("bind mutation %s: rejected=%s calls=%d queries=%d value=%s%n",
+                            mutation, rejected, invocations[0], jdbc.binds.size(), lov.getValue());
+                    require(rejected && invocations[0] > 0 && invocations[0] <= 2 && jdbc.binds.size() == 1
+                            && Long.valueOf(1).equals(lov.getValue()) && jdbc.prepares == jdbc.closes,
+                            "bind mutation stops stale " + mutation + " before SQL and closes owned statement");
+                }
+            }
+            case "admission-publication" -> {
+                lov.valueProperty().addListener((observable, before, value) -> {
+                    try {
+                        lov.close();
+                    } catch (Exception failure) {
+                        throw new AssertionError(failure);
+                    }
+                });
+                boolean rejected = validator.validate(2L) != null;
+                System.out.printf("retirement during publication: rejected=%s queries=%d value=%s%n",
+                        rejected, jdbc.binds.size(), lov.getValue());
+                require(rejected && jdbc.binds.size() == 2 && Long.valueOf(2).equals(lov.getValue())
+                        && jdbc.prepares == jdbc.closes, "postpublication retirement rejects success without rollback");
+                require(validator.validateOnOk(2L) != null && jdbc.binds.size() == 2, "closed provider does not reopen");
+            }
+            case "admission-query" -> {
+                jdbc.beforeResult = () -> lov.setSqlSelect("select ID from REPLACEMENT");
+                require(validator.validate(2L) != null && jdbc.binds.size() == 2
+                        && Long.valueOf(1).equals(lov.getValue()) && jdbc.prepares == jdbc.closes,
+                        "change after execute rejects success before scalar publication");
+            }
+            case "admission-dynamic" -> {
+                int[] invocations = {0};
+                lov.setParameters(ParametersByName.of(name -> "dynamic-" + ++invocations[0]));
+                require(validator.validateOnOk(2L) == null && invocations[0] == 2
+                        && jdbc.binds.size() == 2 && jdbc.binds.getLast().equals(List.of("dynamic-1", "dynamic-2", 2L))
+                        && Long.valueOf(1).equals(lov.getValue()) && jdbc.prepares == jdbc.closes,
+                        "unchanged definition evaluates once per actual bind without publishing on false");
+            }
+            default -> throw new AssertionError(mode);
+        }
+        require(jdbc.connectionCloses == 0, "borrowed context connection stays open");
+        System.out.printf("LOV-004A PASS %s queries=%d prepares=%d closes=%d%n",
+                mode, jdbc.binds.size(), jdbc.prepares, jdbc.closes);
     }
 
     private static void scalarDispatch(TaskContext context, Jdbc jdbc) throws Exception {
@@ -459,6 +565,9 @@ public final class LovStockCheckSmoke {
         hidden.getColumnList().removeLast();
         require(validator.validateOnOk("x") == null && hidden.getValueColumn() == null && jdbc.binds.isEmpty(),
                 "all-hidden layout retains legacy two-argument route");
+        hidden.close();
+        require(validator.validateOnOk("x") == null && jdbc.binds.isEmpty(),
+                "deferred all-hidden layout stays outside stock admission");
 
         var markableType = Class.forName("ru.inversion.fx.form.controls.filter.impl.ChoiceFilterController$JInvLOVMarkable");
         var ctor = markableType.getDeclaredConstructor(Class.class);
