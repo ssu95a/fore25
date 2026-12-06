@@ -90,3 +90,21 @@ Review artifacts under `D:\Java\Projects\fore25\target\lov-003b`:
 - `incremental.patch`, 6668 bytes, SHA-256 `524024af8ce909c4ba62464b027f96b23bc6a98fe106184fdb017a5dc588e54a`.
 - `artifact-sha256.csv`, SHA-256 `36482c42a55db6b93fb3660f0b7fd2264be0edfdf10930a989b8c5190d052268`.
 `Final-gate-plan.txt` and the manifest link the raw outputs, original RED source and candidate identity evidence.
+
+## Reply LOV-003-FINAL — exact-candidate cumulative regression
+
+Runtime gates complete on reviewed `8559701df6e07ab4f16978667a974e8502c40afc`. Writer turn returns to Architect for final acceptance. The working tree is clean. No production push or new production commits. The verified sole-parent chain from the published remote base is `85232c11 → cf5d98e5 → 6950b261 → 2cb05791 → 4cf5a16b → 8559701d`.
+
+- Reviewed cumulative patch 49,399 bytes, SHA-256 `0798ff2343353c7f016e990f6b97fccc3cbd59d2f3a16e61c62882256b44e24e`. Incremental 6,668 bytes, SHA-256 `524024af8ce909c4ba62464b027f96b23bc6a98fe106184fdb017a5dc588e54a`.
+- Pre/post manifests contain 2,297 identical inputs. All 1,142 candidate class/resource files, three reviewed source hashes, 171 dependency hashes and 58 retained LOV-002 class hashes matched. All 17 original ACT-016 frozen inputs matched their immutable manifest; the 24 production-side entries from that historical manifest matched the published-base manifest. Previous 53-entry ABI and 11 stock + 3 frozen non-shown results apply at identical candidate identity.
+- Five independent focused preflights (LOV, first matrix, frozen, WAIT and recovered matrix segment) each showed focused=true after one pulse, native and runner exits 0.
+- Shown LOV 9/9, child and runner 0. Combined cumulative matrix 80/80 in historical order, every accepted row child and per-mode runner 0, no timeouts. Original rows 01–09 retained and recovery rows 10–80 completed with recovery group runner 0.
+- ACT-016 frozen 4/4 (keys, key-edges, meta, bridge), child and runner 0, exactly three matching loaded class hashes per mode. External WAIT 1/1, child and runner 0, original PASS marker.
+- Original matrix sequence stopped at row 10 with group exit 1 despite child/per-mode runner 0 and PERF-015 PASS. Raw stderr contained 50 JavaFX warnings for the unwritable default native cache path; after separating those lines the two TextAreaSkin stacks exactly matched the approved payload. Recovery configured a candidate-local JavaFX cache, took a fresh preflight and ran rows 10–80 with the original strict comparison and assertions. Row 10 had exactly the two approved stacks. Both attempts remain in the evidence. A pre-launch PowerShell argument issue and a post-run timing-glob issue were corrected and recorded as harness setup, with no affected JVM result discarded.
+
+Evidence under `D:\Java\Projects\fore25\target\lov-003-final`:
+- `matrix-combined.csv` SHA-256 `1f8f9ec10dc825fb76432654fafa6fdc642a751ff9dbeaab85d72eb5f5e97609`.
+- `artifact-sha256.csv` SHA-256 `7f45befd49bd83048cfc130b58d3a01fd6969b388430b13a74abd4535e9dcdba`.
+- `inputs-before.csv` and `inputs-final.csv` SHA-256 `4e10443548961909fa1a28863c0121d0ab212449d4c90779f01f7ec4f59f4f15`.
+
+Actual Oracle/PG integration remains UNKNOWN. General R02 atomicity and final retirement remain deferred. Production publication awaits independent final acceptance and separate user approval.
