@@ -206,6 +206,11 @@ public abstract class AbstractLovBase<T> implements ILov<T> {
     /** */
     public boolean checkValue( T value, boolean doSetValue ) {
 
+        Boolean concrete = checkConcreteDefault(value, doSetValue, fnCheck);
+        if (concrete != null) {
+            return concrete;
+        }
+
         if (value != null && checkEqualCandidate(value, fnCheck)) {
             return getCheck().test(value, doSetValue);
         }
@@ -222,6 +227,14 @@ public abstract class AbstractLovBase<T> implements ILov<T> {
 
     boolean checkEqualCandidate(T candidate, BiPredicate<T, Boolean> check) {
         return false;
+    }
+
+    Boolean checkConcreteDefault(Object candidate, boolean publish, BiPredicate<T, Boolean> check) {
+        return null;
+    }
+
+    final boolean usesDefaultCheck(BiPredicate<T, Boolean> defaultCheck) {
+        return fnCheck == null || fnCheck == defaultCheck;
     }
 
     void resetDefaultCheckResult() {

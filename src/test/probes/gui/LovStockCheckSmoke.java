@@ -15,7 +15,10 @@ import ru.inversion.fx.form.JInvFXFormController;
 import ru.inversion.fx.form.controls.JInvTextField;
 import ru.inversion.fx.form.lov.ILov;
 import ru.inversion.fx.form.lov.JInvEntityLov;
+import ru.inversion.fx.form.lov.JInvFileChooserLov;
+import ru.inversion.fx.form.lov.JInvLOV;
 import ru.inversion.fx.form.lov.exceptions.JInvLovException;
+import ru.inversion.fx.form.valid.validators.LovValidator;
 import ru.inversion.tc.TaskContext;
 
 import javax.persistence.Column;
@@ -154,6 +157,18 @@ public final class LovStockCheckSmoke {
             return defaultValue(m.getReturnType());
         }));
         var context = new TaskContext();
+        if (mode.equals("scalar-dispatch")) {
+            scalarDispatch(context, jdbc);
+            return;
+        }
+        if (mode.equals("file-dispatch")) {
+            fileDispatch();
+            return;
+        }
+        if (mode.equals("legacy-dispatch")) {
+            legacyDispatch(context, jdbc);
+            return;
+        }
         var lov = new JInvEntityLov<Row, String>(Row.class, "ID", row -> row == null ? null : row.getId());
         lov.setTaskContext(context);
         if (mode.equals("lazy")) {
@@ -259,6 +274,137 @@ public final class LovStockCheckSmoke {
                 "equal empty scalar preserves the legacy no-query path");
         require(jdbc.connectionCloses == 0, "borrowed connection was never closed");
         System.out.printf("LOV-003 PASS queries=%d prepares=%d closes=%d%n", queries, jdbc.prepares, jdbc.closes);
+    }
+
+    private static void scalarDispatch(TaskContext context, Jdbc jdbc) throws Exception {
+        var lov = new JInvLOV();
+        lov.setTaskContext(context);
+        lov.setSqlSelect("select ID from LOV_SOURCE where DEP = :dep and :dep = DEP");
+        lov.addColumn("ID", Long.class, "ID", 80, null);
+        var dep = new AtomicReference<>("A");
+        lov.setParameters(ParametersByName.of(name -> dep.get()));
+        var field = new JInvTextField();
+        field.setLOV(lov, true);
+        var validator = new LovValidator(field);
+        lov.setValue(1L);
+        jdbc.miss = true;
+        require(!lov.checkValue("1") && jdbc.binds.size() == 1 && Long.valueOf(1).equals(lov.getValue()),
+                "direct scalar lookup rejects miss without publication");
+        require(jdbc.sql.getLast().startsWith("select 1 where exists"), "installed PostgreSQL mode omits dual");
+        require(validator.validateOnOk("1") != null && jdbc.binds.size() == 2,
+                "scalar validator checks and rejects equal-key miss");
+        require(validator.validate("2") != null && jdbc.binds.size() == 3 && Long.valueOf(1).equals(lov.getValue()),
+                "normal scalar validation rejects an unequal miss without publication");
+        jdbc.miss = false;
+        dep.set("B");
+        require(validator.validateOnOk("2") == null && jdbc.binds.getLast().equals(List.of("B", "B", 2L))
+                && Long.valueOf(1).equals(lov.getValue()), "actual bind order and false do not publish");
+        require(validator.validate("2") == null && Long.valueOf(2).equals(lov.getValue()),
+                "successful true validation publishes converted scalar");
+        int queries = jdbc.binds.size();
+        require(validator.validateOnOk(null) == null && jdbc.binds.size() == queries, "scalar optional null avoids SQL");
+        field.setAppendFromLOV(true);
+        require(validator.validateOnOk("\"3\", 4") == null && jdbc.binds.size() == queries + 2
+                && Long.valueOf(2).equals(lov.getValue()), "quoted append validates each candidate without publication");
+        field.setAppendFromLOV(false);
+        field.setValidateFromLOV(false);
+        require(validator.isDisabled(), "control disable flag reaches validator");
+        field.setValidateFromLOV(true);
+        lov.setCheck((value, publish) -> false);
+        require(validator.validateOnOk("9") != null && jdbc.binds.size() == queries + 2,
+                "custom scalar predicate keeps control");
+        lov.setCheck(null);
+        lov.setSqlSelect("select ID from REPLACEMENT where DEP = :other");
+        lov.setParameters(ParametersByName.of(Map.of("other", "C")));
+        require(validator.validateOnOk("2") == null && jdbc.sql.getLast().contains("REPLACEMENT")
+                && jdbc.binds.getLast().equals(List.of("C", 2L)), "replacement SQL and parameters reach JDBC");
+        jdbc.reject = true;
+        require(validator.validate("3") != null && Long.valueOf(2).equals(lov.getValue()), "query exception does not publish");
+        jdbc.reject = false;
+        require(jdbc.prepares == jdbc.closes, "locally owned statements close exactly once");
+        lov.close();
+        lov.close();
+        require(validator.validateOnOk("2") != null && jdbc.prepares == jdbc.closes && jdbc.connectionCloses == 0,
+                "closed owner cannot reopen actor statement or close borrowed connection");
+        System.out.printf("LOV-004 SCALAR PASS queries=%d prepares=%d closes=%d%n", jdbc.binds.size(), jdbc.prepares, jdbc.closes);
+    }
+
+    private static void fileDispatch() throws Exception {
+        var folder = java.nio.file.Files.createTempDirectory(java.nio.file.Path.of("target/lov-004"), "file-");
+        var file = java.nio.file.Files.createFile(folder.resolve("existing.txt")).toFile();
+        var missing = folder.resolve("new.txt").toFile();
+        var noParent = folder.resolve("missing/new.txt").toFile();
+        var lov = new JInvFileChooserLov();
+        var field = new JInvTextField();
+        field.setLOV(lov, true);
+        var validator = new LovValidator(field);
+        require(validator.validateOnOk(missing.getPath()) != null && lov.getValue() == null,
+                "file validator rejects a nonexistent Open path");
+        require(lov.checkValue(file) && !lov.checkValue(folder.toFile()), "direct file Open accepts a regular file only");
+        require(validator.validateOnOk(file) == null && validator.validateOnOk(file.getPath()) == null
+                && lov.getValue() == null, "typed and String file checks do not publish on OK");
+        require(validator.validate(file.getPath()) == null && lov.getValue().equals(file), "true publishes a typed File");
+        require(validator.validateOnOk(null) == null && validator.validateOnOk("") == null
+                && lov.checkValue(new java.io.File("")) && lov.getValue().equals(file),
+                "optional file checks are nonpublishing");
+        lov.showSaveProperty().set(true);
+        require(lov.checkValue(missing) && validator.validateOnOk(missing.getPath()) == null
+                && validator.validateOnOk(noParent.getPath()) != null
+                && validator.validateOnOk(folder.toString()) != null && !missing.exists(), "Save semantics do not create files");
+        require(validator.validateOnOk(123) != null, "unsupported type is rejected");
+        lov.setCheck((candidate, publish) -> false);
+        require(validator.validateOnOk(file) == null && validator.validateOnOk(missing) != null,
+                "custom file predicate retains legacy equal-value shortcut");
+        System.out.println("LOV-004 FILE PASS");
+    }
+
+    private static void legacyDispatch(TaskContext context, Jdbc jdbc) throws Exception {
+        var field = new JInvTextField();
+        var validator = new LovValidator(field);
+        var one = new JInvLOV() {
+            @Override public boolean checkValue(Object value) { return false; }
+        };
+        field.setLOV(one, true);
+        require(!one.checkValue("x") && validator.validateOnOk("x") == null,
+                "external one-argument override retains inherited two-argument semantics");
+        var two = new JInvLOV() {
+            @Override public boolean checkValue(Object value, boolean publish) { return publish; }
+        };
+        field.setLOV(two, true);
+        require(validator.validate("x") == null && validator.validateOnOk("x") != null,
+                "external two-argument override retains validator dispatch");
+        var both = new JInvLOV() {
+            @Override public boolean checkValue(Object value) { return true; }
+            @Override public boolean checkValue(Object value, boolean publish) { return false; }
+        };
+        field.setLOV(both, true);
+        require(both.checkValue("x") && validator.validate("x") != null,
+                "external overloads remain independent");
+
+        var hidden = new JInvLOV();
+        hidden.setTaskContext(context);
+        hidden.setSqlSelect("select ID, SHOWN from LOV_SOURCE");
+        hidden.addColumn("ID", Long.class, "ID", 0, null);
+        hidden.addColumn("SHOWN", Long.class, "SHOWN", 80, null);
+        field.setLOV(hidden, true);
+        require(validator.validateOnOk("x") == null && jdbc.binds.isEmpty()
+                && "SHOWN".equals(hidden.getValueColumn().getColumnName()),
+                "hidden-first mismatch remains on legacy two-argument route");
+        hidden.getColumnList().removeLast();
+        require(validator.validateOnOk("x") == null && hidden.getValueColumn() == null && jdbc.binds.isEmpty(),
+                "all-hidden layout retains legacy two-argument route");
+
+        var markableType = Class.forName("ru.inversion.fx.form.controls.filter.impl.ChoiceFilterController$JInvLOVMarkable");
+        var ctor = markableType.getDeclaredConstructor(Class.class);
+        ctor.setAccessible(true);
+        var markable = (JInvLOV) ctor.newInstance(Row.class);
+        markable.setTaskContext(context);
+        markable.setSqlSelect("select ID from LOV_SOURCE");
+        markable.addColumn("ID", Long.class, "ID", 80, null);
+        field.setLOV(markable, true);
+        require(validator.validateOnOk("x") == null && jdbc.binds.isEmpty(),
+                "local markable keeps its specialized legacy route");
+        System.out.println("LOV-004 LEGACY PASS");
     }
 
     private static void callbackRestoration(JInvEntityLov<Row, String> lov, Jdbc jdbc, String mode)

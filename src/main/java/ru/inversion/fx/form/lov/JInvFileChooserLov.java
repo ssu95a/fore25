@@ -13,7 +13,9 @@ import ru.inversion.icons.enums.FontAwesome;
 import ru.inversion.utils.S;
 
 import java.io.File;
+import java.util.Objects;
 import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
 
 /**
  *
@@ -24,6 +26,7 @@ public class JInvFileChooserLov extends AbstractLovBase<File> {
     static private final FileChooserDialog g_selectAllFileChooser = new FileChooserDialog();
 
     private FileChooserDialog fileChooser;
+    private BiPredicate<File, Boolean> defaultCheck;
 
     final private BooleanProperty showSaveProperty = new SimpleBooleanProperty( this, "showSave", false );
 
@@ -89,7 +92,9 @@ public class JInvFileChooserLov extends AbstractLovBase<File> {
 
     @Override
     public boolean checkValue( File value ) {
-
+        if (getClass() == JInvFileChooserLov.class && usesDefaultCheck(defaultCheck)) {
+            return isAllowedFile(value);
+        }
         if( value != null )
         {
             if( !showSaveProperty.get() )
@@ -98,6 +103,44 @@ public class JInvFileChooserLov extends AbstractLovBase<File> {
                 return value.isFile() && value.exists();
         }
         return true;
+    }
+
+    @Override
+    protected BiPredicate<File, Boolean> createDefaultCheck() {
+        defaultCheck = super.createDefaultCheck();
+        return defaultCheck;
+    }
+
+    @Override
+    Boolean checkConcreteDefault(Object candidate, boolean publish, BiPredicate<File, Boolean> check) {
+        if (getClass() != JInvFileChooserLov.class || (check != null && check != defaultCheck)) {
+            return null;
+        }
+        File file;
+        if (candidate == null || "".equals(candidate)) {
+            file = null;
+        } else if (candidate instanceof File path) {
+            file = path.getPath().isEmpty() ? null : path;
+        } else if (candidate instanceof String path) {
+            file = new File(path);
+        } else {
+            return false;
+        }
+        if (!isAllowedFile(file)) {
+            return false;
+        }
+        if (publish && !Objects.equals(file, getValue())) {
+            setValue(file);
+        }
+        return true;
+    }
+
+    private boolean isAllowedFile(File file) {
+        if (file == null || file.getPath().isEmpty() || file.isFile()) {
+            return true;
+        }
+        File parent = file.getAbsoluteFile().getParentFile();
+        return showSaveProperty.get() && !file.exists() && parent != null && parent.isDirectory();
     }
 
     /** */

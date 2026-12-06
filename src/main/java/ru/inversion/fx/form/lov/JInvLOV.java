@@ -19,8 +19,10 @@ import java.sql.ResultSet;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.ResourceBundle;
 import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 
 /**
@@ -136,61 +138,79 @@ public class JInvLOV extends AbstractLovBase<Object> implements AutoCloseable {
     }
 
 
-	private PreparedStatement checkValueStatement;
-	private List<Function>	  checkValueParameter;
+    private BiPredicate<Object, Boolean> defaultCheck;
+    private boolean closed;
 
-	/** */
-	private void initCheckValueStatement() throws Exception {
-
-		if( getValueColumn() == null )
-			throw new IllegalStateException(fore.getString("NE_OPREDELENY_STOLBCY_DLYA_LOV"));
-
-		SQLParser parser = new SQLParser( getSqlSelect() );
-		checkValueParameter = new ArrayList<>();
-
-		String strPreparedSQL = parser.prepareActualSqlEx( getParameters(), checkValueParameter );
-
-		StringBuilder sb = new StringBuilder( );
-		sb	.append("select 1 from dual where exists ( select 1 from (")
-			.append( strPreparedSQL )
-			.append(") q where q.")
-			.append( getValueColumn().getColumnName() )
-			.append("= ?)");
-
-		checkValueStatement = getTaskContext().getConnection().prepareStatement( sb.toString() );
-
-	}
-	/** */
     @Override
-	public boolean checkValue( Object v )  {
+    protected BiPredicate<Object, Boolean> createDefaultCheck() {
+        defaultCheck = super.createDefaultCheck();
+        return defaultCheck;
+    }
 
+    @Override
+    Boolean checkConcreteDefault(Object candidate, boolean publish, BiPredicate<Object, Boolean> check) {
+        if (getClass() != JInvLOV.class || (check != null && check != defaultCheck)) {
+            return null;
+        }
+        List<JInvLOVColumn> columns = getColumnList();
+        JInvLOVColumn column = getValueColumn();
+        if (column == null || columns.getFirst() != column || getTaskContext() == null
+                || getSqlSelect() == null || getSqlSelect().isBlank()) {
+            return null;
+        }
+        if (candidate == null) {
+            if (publish && getValue() != null) {
+                setValue(null);
+            }
+            return true;
+        }
+        return queryValue(candidate, publish);
+    }
+
+    @Override
+    public boolean checkValue(Object candidate) {
+        return queryValue(candidate, false);
+    }
+
+    private boolean queryValue(Object candidate, boolean publish) {
         try {
-
-		if( checkValueStatement == null )
-			initCheckValueStatement();
-
-        Object value = TypeConverter.convert( v, getValueColumn().getColumnClass() );
-
-		//int nParam = checkValueStatement.getParameterMetaData().getParameterCount();
-		int i = 1;
-		for( Function f : checkValueParameter ) {
-			checkValueStatement.setObject( i++, f.apply(null) );
-		}
-
-			checkValueStatement.setObject( i, value );
-
-		try( ResultSet rs = checkValueStatement.executeQuery() ) {
-			 return rs.next();
-		}
+            if (closed) {
+                throw new IllegalStateException("LOV is closed");
+            }
+            JInvLOVColumn column = getValueColumn();
+            if (column == null) {
+                throw new IllegalStateException(fore.getString("NE_OPREDELENY_STOLBCY_DLYA_LOV"));
+            }
+            Object value = TypeConverter.convert(candidate, column.getColumnClass());
+            List<Function> parameters = new ArrayList<>();
+            String source = new SQLParser(getSqlSelect()).prepareActualSqlEx(getParameters(), parameters);
+            TaskContext context = getTaskContext();
+            String selectExists = context.isPostgreSql() && getClass() == JInvLOV.class
+                    ? "select 1 where exists " : "select 1 from dual where exists ";
+            String sql = selectExists + "( select 1 from (" + source
+                    + ") q where q." + column.getColumnName() + "= ?)";
+            boolean found;
+            try (PreparedStatement statement = context.getConnection().prepareStatement(sql)) {
+                int index = 1;
+                for (Function parameter : parameters) {
+                    statement.setObject(index++, parameter.apply(null));
+                }
+                statement.setObject(index, value);
+                try (ResultSet result = statement.executeQuery()) {
+                    found = result.next();
+                }
+            }
+            if (found && publish && !Objects.equals(value, getValue())) {
+                setValue(value);
+            }
+            return found;
+        } catch (Throwable failure) {
+            throw new JInvLovException(fore.getString("OSHIBKA_PRI_PROVERKE_ZNACHENIYA"), failure);
         }
-        catch( Throwable th ) {
-            throw new JInvLovException( fore.getString("OSHIBKA_PRI_PROVERKE_ZNACHENIYA"), th );
-        }
-	}
-    /** */
-	@Override
-	public void close() throws Exception {
-		if( checkValueStatement != null )
-			checkValueStatement.close();
-	}
+    }
+
+    @Override
+    public void close() throws Exception {
+        closed = true;
+    }
 }
