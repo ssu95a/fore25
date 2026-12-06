@@ -530,9 +530,11 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
                     P row = ownedDataSet.getRow(0);
                     publicationComplete = false;
                     setEntityValue(row);
-                    if (publicationComplete && !interrupted && getEntityValue() == row
-                            && mayReuse(current, candidate) && candidate.equals(getValue())
-                            && valueDataSet == ownedDataSet && current.matches(checkConfiguration())) {
+                    if (!publicationComplete || interrupted || getEntityValue() != row
+                            || valueDataSet != ownedDataSet || !current.matches(checkConfiguration())) {
+                        return false;
+                    }
+                    if (mayReuse(current, candidate) && candidate.equals(getValue())) {
                         checkedValue = candidate;
                     }
                 }

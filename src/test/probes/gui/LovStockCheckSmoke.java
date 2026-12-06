@@ -1,4 +1,5 @@
 import javafx.application.Platform;
+import javafx.beans.property.SimpleStringProperty;
 import ru.inversion.dataset.ParametersByIndex;
 import ru.inversion.dataset.ParametersByName;
 import ru.inversion.dataset.ISQLDataReader;
@@ -150,6 +151,10 @@ public final class LovStockCheckSmoke {
             ownership(lov, jdbc);
             return;
         }
+        if (mode.startsWith("publication-")) {
+            publication(lov, jdbc, mode);
+            return;
+        }
 
         lov.setValue("K");
         require(lov.checkValue("K", true) && jdbc.binds.size() == 1 && lov.getEntityValue() != null,
@@ -231,6 +236,54 @@ public final class LovStockCheckSmoke {
                 "equal empty scalar preserves the legacy no-query path");
         require(jdbc.connectionCloses == 0, "borrowed connection was never closed");
         System.out.printf("LOV-003 PASS queries=%d prepares=%d closes=%d%n", queries, jdbc.prepares, jdbc.closes);
+    }
+
+    private static void publication(JInvEntityLov<Row, String> lov, Jdbc jdbc, String mode) {
+        require(lov.checkValue("K"), "initial row published");
+        var first = lov.getEntityValue();
+        jdbc.title = "fresh";
+        lov.setWherePredicat("2 = 2");
+        var nested = new ArrayList<Boolean>();
+        var errors = new ArrayList<Throwable>();
+        var thread = Thread.currentThread();
+        var handler = thread.getUncaughtExceptionHandler();
+        thread.setUncaughtExceptionHandler((source, failure) -> errors.add(failure));
+        try {
+            switch (mode) {
+                case "publication-config" -> lov.setValueCallback(row -> {
+                    lov.setWherePredicat("3 = 3");
+                    return row.getId();
+                });
+                case "publication-nested" -> lov.bindProperty(new SimpleStringProperty(), row -> {
+                    nested.add(lov.checkValue("K"));
+                    return row.getTitle();
+                });
+                case "publication-failure" -> {
+                    var target = new SimpleStringProperty();
+                    target.bind(new SimpleStringProperty("locked"));
+                    lov.bindProperty(target, Row::getTitle);
+                }
+                case "publication-success" -> {
+                    lov.setNativeQueryName("named");
+                    lov.setParameters(ParametersByName.of(Map.of("dep", "dynamic")));
+                }
+                default -> throw new AssertionError(mode);
+            }
+            boolean accepted = lov.checkValue("K");
+            require(jdbc.binds.size() == 2 && lov.getEntityValue() != first
+                    && "fresh".equals(lov.getEntityValue().getTitle()), "same key loads a different row");
+            if (mode.equals("publication-success")) {
+                require(accepted && lov.checkValue("K") && jdbc.binds.size() == 3,
+                        "successful non-cacheable publication stays successful");
+            } else {
+                if (mode.equals("publication-nested")) require(nested.equals(List.of(false)), "nested rejected once");
+                if (mode.equals("publication-failure")) require(errors.size() == 1, "FX reports incomplete internal publication");
+                require(!accepted, "interrupted or incomplete publication must report false: " + mode);
+            }
+            System.out.println("LOV-003A PUBLICATION PASS " + mode);
+        } finally {
+            thread.setUncaughtExceptionHandler(handler);
+        }
     }
 
     private static void ownership(JInvEntityLov<Row, String> lov, Jdbc jdbc) throws Exception {
