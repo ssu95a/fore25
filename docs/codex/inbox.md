@@ -150,3 +150,21 @@ Do not stop after acknowledging or summarizing.
 No additional confirmation is required within the approved scope.
 Continue until completion or a fatal blocker that prevents further safe authorized work.
 Publish actual execution results to outbox.
+
+
+## Decision LOV-003-PUBLISH — accepted exact candidate and production publication (Architect 10)
+
+Independent source review and final runtime gates ACCEPTED LOV-003/003A/003B at 8559701df6e07ab4f16978667a974e8502c40afc. User explicitly approved production push after final acceptance. Published base 85232c11f1f88f7158facfff7ae1c89fb9a18655; final Reply 24b1d5f94c58bcb6c5e51eff26638cb4cb06b3b4. Runtime REPORTED GREEN: 11 stock + 3 frozen LOV-002 non-shown, 9 shown LOV, 5 focused preflights, combined GUI 80/80, original ACT-016 4/4, WAIT PASS, natural accepted child/runner 0/0, zero timeout, 2297/2297 pre/post inputs, ABI 53/53. Matrix initial group exit 1 at row10 due to 50 native-cache warnings; preserved, isolated writable JavaFX cache and fresh preflight, rows 10–80 completed with unchanged strict diagnostics/assertions. Harness setup corrections retained; no source changes. Independent JVM run not performed. Oracle/PG actual integration UNKNOWN; general R02 atomicity and final retirement deferred.
+
+Publication only:
+- Repository D:\Java\Projects\fore25, origin https://github.com/ssu95a/fore25.git, branch migration/java25-correctness. Verify clean local HEAD exactly 8559701df6e07ab4f16978667a974e8502c40afc, remote production exactly 85232c11f1f88f7158facfff7ae1c89fb9a18655, sole-parent chain cf5d98e570999ea3bd1b8d161962a8db06b0f441 -> 6950b26167cd84e558006a5904320c7381840ff8 -> 2cb057918d034d97ef66f1b1c241a350a666f7c3 -> 4cf5a16b58c6431c4e4e7278a802a9d4f16a512f -> 8559701df6e07ab4f16978667a974e8502c40afc. Verify reviewed cumulative patch 49399 bytes SHA-256 0798ff2343353c7f016e990f6b97fccc3cbd59d2f3a16e61c62882256b44e24e and incremental 6668 bytes SHA-256 524024af8ce909c4ba62464b027f96b23bc6a98fe106184fdb017a5dc588e54a. Record other remote refs/tags before push.
+- Publish ONLY exact approved chain via ordinary non-force fast-forward git push origin 8559701df6e07ab4f16978667a974e8502c40afc:refs/heads/migration/java25-correctness. No merge, rebase, force, new source commit, dependency or unrelated ref change. If identity/ancestry mismatch, do not publish; inspect. No blind retry on ambiguous push outcome.
+- Verify live remote HEAD equals 8559701df6e07ab4f16978667a974e8502c40afc, exact ancestry, local clean aligned tree and other refs unchanged by production push. Preserve all evidence, including target/lov-003-final, historical REDs, frozen LOV-002 and ACT-016. No redundant test run on unchanged accepted candidate.
+- Publish compact actual publication Reply in outbox with exact local/remote SHAs, chain, push exit, cleanliness, other refs verification and blockers. Return writer turn to architect. No mailbox rotation or LOV-004 implementation yet. AUTONOMOUS EXECUTION / FATAL STOP ONLY.
+
+EXECUTE NOW.
+Start executing the approved task immediately.
+Do not stop after acknowledging or summarizing.
+No additional confirmation is required within the approved scope.
+Continue until completion or a fatal blocker that prevents further safe authorized work.
+Publish actual execution results to outbox.
