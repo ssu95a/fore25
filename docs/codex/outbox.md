@@ -25,3 +25,25 @@ Evidence under `D:\Java\Projects\fore25\target\lov-002`:
 - `abi.txt` SHA-256 `7cd4f0b259629b2802580c48a75402f5c6ddc933005e810218ae7a27a5bb29cd`.
 - `artifact-sha256.csv` SHA-256 `88c43216602e152c50fafaeB8612e330748cc6be0028a92767a0c3a2614c903e` covers frozen binaries, source, commands and raw exits.
 - Recomputed 1,140 candidate files and 171 dependency JARs matched prior exact-candidate manifests. Installed JInvCommon source revision UNKNOWN.
+
+## Reply LOV-003 — stock Entity LOV freshness and owned dataset lifecycle
+
+Status: local candidate ready for independent review. Writer turn returns to Architect. Production remote remains `85232c11f1f88f7158facfff7ae1c89fb9a18655`. The local branch is clean and ahead two commits. No production push.
+
+- Base `85232c11f1f88f7158facfff7ae1c89fb9a18655`.
+- Stock freshness and ownership `cf5d98e570999ea3bd1b8d161962a8db06b0f441`, parent is the base.
+- Equal-empty compatibility follow-up and final HEAD `6950b26167cd84e558006a5904320c7381840ff8`, parent `cf5d98e570999ea3bd1b8d161962a8db06b0f441`.
+
+The exact stock JInvEntityLov default check bypasses scalar equality only for eligible nonempty checks. Bounded reuse requires a prior successfully published result, an equal supported immutable candidate, the same effective definition, exact stock TaskContext and no IParameters callback. Scalar/entity property changes and check or return-callback replacement invalidate proof. A successful false check after an external write did not publish and a subsequent true check queried. Null and equal-empty behavior preserved. Miss, rejection and reentrant checks cannot establish fresh proof. A custom predicate or provider subclass keeps legacy virtual behavior.
+
+Only the stock check acquires a lazy owned dataset. Column preparation creates zero check datasets, repeated column preparation retains the active identity and the stock path attaches zero WHERE listeners. Definition and callback identity changes rebuild; a dynamic input change rebinds against the existing dataset. Legacy alias property takes precedence over the typed alias. Ownership follows acquired identity. One simulated displaced reader close, one failing reader close attempt and zero borrowed reader/connection closes. No blanket retirement policy or transaction change.
+
+Instrumented JDBC ran the installed SQLDataSet, parser and reader. The freshness fixture observed 14 query executions, 15 statement prepares and 15 closes, including missing-bind and failure paths. Repeated named binds, reserved LOV key, indexed bind, explicit null, absent bind, mutable callback input, WHERE/filter/native/alias, protected column and context replacement were exercised. Runtime bytecode resolves arbitrary callbacks during binding, so the stock implementation re-queries these routes without pre-reading them. Actual Oracle/PostgreSQL and database-side freshness remain UNKNOWN. Custom resource ownership and final retirement remain for later design. No R02/R03/R04/R05/R07 changes.
+
+Candidate gates: offline Maven test-compile and diff check passed. All 53 LOV-002 javap entries matched byte-for-byte; 171 dependency hashes matched. All 58 retained LOV-002 fixture class hashes matched. Three stock and three original frozen non-shown probes exited 0 with runners 0. Desktop preflight focused in one pulse, child and runner 0, and all nine shown regression probes and their runner exited 0. No Robot or native chooser. ACT-016 binaries were preserved. Exact baseline REDs for eager allocation and external scalar equality had child exits 1. The equal-empty focused RED on the first implementation also exited 1 and passed on final HEAD. Raw logs retain earlier harness assertion corrections.
+
+Review artifacts under `D:\Java\Projects\fore25\target\lov-003`:
+- `incremental-01.patch`, 30131 bytes, SHA-256 `a6b7542519c66fb2d10b26c3205c0c1d9045fcd187214722c54883c3945428ce`.
+- `incremental-02.patch`, 2866 bytes, SHA-256 `52d1ca246b9c203a704c3b268c7e7139b54ffe53734905d85f533c020a74a437`.
+- `cumulative.patch`, 30418 bytes, SHA-256 `9093b63fa232cda95f1c31e022f2d4d9fb8c2cc0379e454a019e1809a171e6cf`.
+- `artifact-sha256.csv`, SHA-256 `cca90d84ab0171215ec24c1896e253c5b5d7299fccbcf987e7209bcf696e6f25`. See candidate class/source manifests, ABI, JInvCommon bytecode and raw runner/child logs.
