@@ -10,7 +10,9 @@ import javafx.beans.value.WritableValue;
 import javafx.scene.Node;
 import javafx.util.Callback;
 import javafx.util.Pair;
+import ru.inversion.dataset.IParameters;
 import ru.inversion.dataset.SQLDataSet;
+import ru.inversion.db.dialect.SqlDialect;
 import ru.inversion.fx.form.AbstractBaseController;
 import ru.inversion.fx.form.controls.Controls;
 import ru.inversion.fx.form.controls.IBaseControl;
@@ -84,6 +86,9 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
     protected SQLDataSet<P> valueDataSet;
 
     private ConfigDataSet configurator;
+    private StockCheck stockCheck;
+
+    private static final String QUERY_ALIAS_PROPERTY = "ru.inversion.dataset.query_alias";
 
     private IJInvControl ctrl;
 
@@ -113,6 +118,9 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
                 setValue(vc.call(newValue));
             notifyBoundControls  (newValue);
             notifyBoundProperties(newValue);
+            if (stockCheck != null) {
+                stockCheck.publicationComplete = true;
+            }
         });
 
         if( this.valueCallback == null )
@@ -149,7 +157,9 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
 
     /** */
     protected void init( ) {
-        configurator = new ConfigDataSet();
+        if (!usesStockCheck()) {
+            configurator = new ConfigDataSet();
+        }
     }
 
     /** */
@@ -317,6 +327,7 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
     /** for textField setLOV @param valueCallback */
     public void setValueCallback( Callback<P,T> valueCallback ) {
         this.valueCallback = valueCallback;
+        resetDefaultCheckResult();
     }
 
 
@@ -374,6 +385,12 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
     @Override
     protected BiPredicate<T, Boolean> createDefaultCheck() {
 
+        if (usesStockCheck()) {
+            if (stockCheck == null) {
+                stockCheck = new StockCheck();
+            }
+            return stockCheck;
+        }
         if( configurator != null )
         {
             return configurator;
@@ -394,8 +411,8 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
         tempDataSet.setWherePredicat(wherePredicate.getValue());
         tempDataSet.setFilter(filterString, true, true);
         tempDataSet.setNativeQueryName( getNativeQueryName() );
-        if (getProperty("ru.inversion.dataset.query_alias") != null){
-            tempDataSet.setQueryAlias((String) getProperty("ru.inversion.dataset.query_alias"));
+        if (getProperty(QUERY_ALIAS_PROPERTY) != null){
+            tempDataSet.setQueryAlias((String) getProperty(QUERY_ALIAS_PROPERTY));
         }
         return tempDataSet;
 
@@ -410,6 +427,185 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
         return ctrl;
     }
 
+
+    private boolean usesStockCheck() {
+        // A subclass can supply its own factory, dataset and check predicate.
+        return getClass() == JInvEntityLov.class;
+    }
+
+    @Override
+    boolean checkEqualCandidate(BiPredicate<T, Boolean> check) {
+        return usesStockCheck() && (check == null || check == stockCheck);
+    }
+
+    @Override
+    void resetDefaultCheckResult() {
+        if (stockCheck != null) {
+            stockCheck.invalidate();
+        }
+    }
+
+    private record CheckConfiguration<P>(Class<? extends P> rowClass, TaskContext context,
+            SqlDialect dialect, String column, IParameters parameters, String where, String filter,
+            String query, String alias) {
+        boolean matches(CheckConfiguration<P> other) {
+            return other != null && context == other.context && dialect == other.dialect
+                    && parameters == other.parameters && rowClass == other.rowClass
+                    && Objects.equals(column, other.column) && Objects.equals(where, other.where)
+                    && Objects.equals(filter, other.filter) && Objects.equals(query, other.query)
+                    && Objects.equals(alias, other.alias);
+        }
+    }
+
+    private CheckConfiguration<P> checkConfiguration() {
+        TaskContext context = getTaskContext();
+        SqlDialect dialect = context == null ? null : context.dialect();
+        String column = dialect == null ? valueColumnName : dialect.columnName(getValueColumnName());
+        Object legacyAlias = getProperty(QUERY_ALIAS_PROPERTY);
+        String alias = legacyAlias == null ? getQueryAlias() : (String) legacyAlias;
+        return new CheckConfiguration<>(getEntityClass(), context, dialect, column, getParameters(),
+                getWherePredicat(), getFilter(), getNativeQueryName(), alias);
+    }
+
+    private final class StockCheck implements BiPredicate<T, Boolean> {
+        private CheckConfiguration<P> configuration;
+        private SQLDataSet<P> ownedDataSet;
+        private T checkedValue;
+        private boolean checking;
+        private boolean interrupted;
+        private boolean publicationComplete;
+
+        private StockCheck() {
+            valueProperty().addListener(observable -> {
+                checkedValue = null;
+                getValue();
+            });
+            entityValueProperty().addListener(observable -> {
+                checkedValue = null;
+                getEntityValue();
+            });
+        }
+
+        private void invalidate() {
+            checkedValue = null;
+            interrupted |= checking;
+        }
+
+        @Override
+        public boolean test(T candidate, Boolean publish) {
+            if (checking) {
+                invalidate();
+                return false;
+            }
+            checking = true;
+            interrupted = false;
+            try {
+                if (candidate == null) {
+                    if (publish) {
+                        checkedValue = null;
+                        setEntityValue(null);
+                    }
+                    return true;
+                }
+
+                CheckConfiguration<P> current = checkConfiguration();
+                if (!current.matches(configuration) || valueDataSet != ownedDataSet) {
+                    replaceDataSet(current);
+                }
+                if (interrupted) {
+                    return false;
+                }
+                if (checkedValue != null && checkedValue.equals(candidate)) {
+                    return true;
+                }
+                checkedValue = null;
+                ownedDataSet.setParameter("lov_parameter", candidate);
+                ownedDataSet.executeQuery();
+                if (interrupted || valueDataSet != ownedDataSet || !current.matches(checkConfiguration())
+                        || ownedDataSet.isEmpty()) {
+                    return false;
+                }
+                if (publish) {
+                    P row = ownedDataSet.getRow(0);
+                    publicationComplete = false;
+                    setEntityValue(row);
+                    if (publicationComplete && !interrupted && getEntityValue() == row
+                            && mayReuse(current, candidate) && candidate.equals(getValue())
+                            && valueDataSet == ownedDataSet && current.matches(checkConfiguration())) {
+                        checkedValue = candidate;
+                    }
+                }
+                return true;
+            } catch (Throwable failure) {
+                try {
+                    releaseDataSet();
+                } catch (Throwable closeFailure) {
+                    if (closeFailure != failure) {
+                        failure.addSuppressed(closeFailure);
+                    }
+                }
+                throw new JInvLovException(failure);
+            } finally {
+                checking = false;
+            }
+        }
+
+        private boolean mayReuse(CheckConfiguration<P> current, T candidate) {
+            // The installed reader resolves callbacks during binding, including repeated placeholders.
+            // Only reuse when the dataset has no external parameter source and the candidate is immutable.
+            return current.parameters() == null && current.context() != null
+                    && current.context().getClass() == TaskContext.class
+                    && (candidate instanceof String || candidate instanceof Long || candidate instanceof Integer
+                    || candidate instanceof Short || candidate instanceof Byte || candidate instanceof Boolean);
+        }
+
+        private void replaceDataSet(CheckConfiguration<P> current) throws Exception {
+            releaseDataSet();
+
+            SQLDataSet<P> next = new SQLDataSet<>();
+            try {
+                next.setRowClass(current.rowClass());
+                next.setTaskContext(current.context());
+                next.setCallbackParameters(current.parameters());
+                next.setWherePredicat(current.where());
+                next.setFilter(current.filter(), true, true);
+                next.setNativeQueryName(current.query());
+                if (current.alias() != null) {
+                    next.setQueryAlias(current.alias());
+                }
+                next.setDataQueryModeEnum(SINGLE_ROW);
+                String sql = next.getSQL();
+                if ((sql == null || !sql.contains(":lov_parameter")) && !S.isNullOrEmpty(current.column())) {
+                    next.setFilter(current.column() + " = :lov_parameter", true, true);
+                }
+            } catch (RuntimeException | Error failure) {
+                try {
+                    next.close();
+                } catch (Throwable closeFailure) {
+                    if (closeFailure != failure) {
+                        failure.addSuppressed(closeFailure);
+                    }
+                }
+                throw failure;
+            }
+            ownedDataSet = next;
+            valueDataSet = next;
+            configuration = current;
+        }
+
+        private void releaseDataSet() throws Exception {
+            SQLDataSet<P> previous = ownedDataSet;
+            checkedValue = null;
+            configuration = null;
+            ownedDataSet = null;
+            if (valueDataSet == previous) {
+                valueDataSet = null;
+            }
+            if (previous != null) {
+                previous.close();
+            }
+        }
+    }
 
     private class ConfigDataSet implements BiPredicate<T, Boolean>, ChangeListener<String>, AutoCloseable {
 
