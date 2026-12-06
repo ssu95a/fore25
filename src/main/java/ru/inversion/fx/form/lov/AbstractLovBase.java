@@ -141,7 +141,15 @@ public abstract class AbstractLovBase<T> implements ILov<T> {
     /** */
     public ObjectProperty<T> valueProperty() { return value; }
 
-    public final void setValue( T value ) { valueProperty( ).set(value); }
+    public final void setValue(T value) {
+        if (!loadExplicitValue(value, fnCheck)) {
+            valueProperty().set(value);
+        }
+    }
+
+    boolean loadExplicitValue(T value, BiPredicate<T, Boolean> check) {
+        return false;
+    }
     @Override
     public final T getValue( ) { return valueProperty( ).get( ); }
 

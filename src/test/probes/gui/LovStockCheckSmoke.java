@@ -1,5 +1,7 @@
 import javafx.application.Platform;
 import javafx.beans.property.SimpleStringProperty;
+import javafx.scene.Parent;
+import javafx.scene.layout.VBox;
 import ru.inversion.dataset.ParametersByIndex;
 import ru.inversion.dataset.ParametersByName;
 import ru.inversion.dataset.ISQLDataReader;
@@ -7,7 +9,13 @@ import ru.inversion.dataset.SQLDataSet;
 import ru.inversion.db.session.SessionEnvironment;
 import ru.inversion.fx.app.BaseApp;
 import ru.inversion.fx.app.service.ViewPrefAppService;
+import ru.inversion.fx.form.Binder;
+import ru.inversion.fx.form.FXEntity;
+import ru.inversion.fx.form.JInvFXFormController;
+import ru.inversion.fx.form.controls.JInvTextField;
+import ru.inversion.fx.form.lov.ILov;
 import ru.inversion.fx.form.lov.JInvEntityLov;
+import ru.inversion.fx.form.lov.exceptions.JInvLovException;
 import ru.inversion.tc.TaskContext;
 
 import javax.persistence.Column;
@@ -25,9 +33,11 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 
 public final class LovStockCheckSmoke {
     @Entity @Table(name = "LOV_SOURCE")
@@ -42,6 +52,10 @@ public final class LovStockCheckSmoke {
         public void setId(String value) { id = value; }
         @Column(name = "TITLE") public String getTitle() { return title; }
         public void setTitle(String value) { title = value; }
+        @Override public boolean equals(Object other) {
+            return other instanceof Row row && Objects.equals(id, row.id);
+        }
+        @Override public int hashCode() { return Objects.hashCode(id); }
     }
 
     private static final class App extends BaseApp {
@@ -57,6 +71,7 @@ public final class LovStockCheckSmoke {
         int connectionCloses;
         boolean miss;
         boolean reject;
+        String id = "K";
         String title = "first";
 
         Connection connection() {
@@ -101,7 +116,7 @@ public final class LovStockCheckSmoke {
             return proxy(ResultSet.class, (p, m, a) -> switch (m.getName()) {
                 case "next" -> ++next[0] == 1 && (session || !miss);
                 case "getLong" -> 1L;
-                case "getString", "getObject" -> a[0].equals(1) || a[0].toString().equalsIgnoreCase("ID") ? "K" : title;
+                case "getString", "getObject" -> a[0].equals(1) || a[0].toString().equalsIgnoreCase("ID") ? id : title;
                 case "findColumn" -> a[0].toString().equalsIgnoreCase("ID") ? 1 : 2;
                 case "getMetaData" -> proxy(ResultSetMetaData.class, (mp, mm, ma) -> switch (mm.getName()) {
                     case "getColumnCount" -> 2;
@@ -155,8 +170,12 @@ public final class LovStockCheckSmoke {
             publication(lov, jdbc, mode);
             return;
         }
+        if (mode.equals("explicit")) {
+            explicitSetter(lov, jdbc);
+            return;
+        }
 
-        lov.setValue("K");
+        lov.valueProperty().set("K");
         require(lov.checkValue("K", true) && jdbc.binds.size() == 1 && lov.getEntityValue() != null,
                 "external scalar cannot substitute for a successful check");
         require(lov.checkValue("K", true) && jdbc.binds.size() == 1, "unchanged proven input reuses success");
@@ -231,11 +250,123 @@ public final class LovStockCheckSmoke {
         int queries = jdbc.binds.size();
         require(lov.checkValue(null, true) && lov.getEntityValue() == null && jdbc.binds.size() == queries,
                 "null clears without querying");
-        lov.setValue("");
+        lov.valueProperty().set("");
         require(lov.checkValue("", true) && jdbc.binds.size() == queries,
                 "equal empty scalar preserves the legacy no-query path");
         require(jdbc.connectionCloses == 0, "borrowed connection was never closed");
         System.out.printf("LOV-003 PASS queries=%d prepares=%d closes=%d%n", queries, jdbc.prepares, jdbc.closes);
+    }
+
+    private static void explicitSetter(JInvEntityLov<Row, String> lov, Jdbc jdbc) throws Exception {
+        var bean = new Row();
+        bean.setId("target");
+        var entity = new FXEntity<>(bean);
+        var field = new JInvTextField();
+        field.setFieldName("title");
+        var root = new VBox(field);
+        var form = new JInvFXFormController<Row>() {
+            @Override public Parent getContentPane() { return root; }
+            @Override public TaskContext getTaskContext() { return null; }
+        };
+        Binder.bind(entity, List.of(field), form);
+        var property = new SimpleStringProperty();
+        var notifications = new ArrayList<String>();
+        field.textProperty().addListener((observable, oldValue, value) -> notifications.add("control=" + value));
+        property.addListener((observable, oldValue, value) -> notifications.add("property=" + value));
+        lov.bindControl(field, Row::getTitle);
+        lov.bindProperty(property, Row::getTitle);
+        var entityChanges = new ArrayList<Row>();
+        var entityProperty = lov.entityValueProperty();
+        var valueProperty = lov.valueProperty();
+        entityProperty.addListener((observable, oldValue, value) -> entityChanges.add(value));
+
+        lov.setValue("K");
+        var first = lov.getEntityValue();
+        require(jdbc.binds.size() == 1 && first != null && entityChanges.size() == 1
+                && notifications.equals(List.of("control=first", "property=first")),
+                "explicit setter looks up and publishes once");
+        jdbc.title = "fresh";
+        notifications.clear();
+        lov.setValue("K");
+        var fresh = lov.getEntityValue();
+        entity.commit();
+        require(jdbc.binds.size() == 2 && fresh != first && fresh.equals(first) && entityChanges.size() == 1
+                && notifications.equals(List.of("control=fresh", "property=fresh"))
+                && "fresh".equals(bean.getTitle()), "equal fresh row updates both targets once without a fake change event");
+        require(lov.entityValueProperty() == entityProperty && lov.valueProperty() == valueProperty,
+                "property identities are stable");
+        require(lov.checkValue("K") && jdbc.binds.size() == 2, "known successful explicit query may prove an ordinary check");
+
+        jdbc.id = "L";
+        jdbc.title = "different";
+        lov.setValue("L");
+        var different = lov.getEntityValue();
+        require(jdbc.binds.size() == 3 && jdbc.binds.getLast().contains("L")
+                && "L".equals(lov.getValue()) && different != fresh, "different key performs one lookup");
+        jdbc.miss = true;
+        expectSetterFailure(lov, "missing");
+        jdbc.miss = false;
+        jdbc.reject = true;
+        expectSetterFailure(lov, "error");
+        jdbc.reject = false;
+        require(jdbc.binds.size() == 5 && lov.getEntityValue() == different && "L".equals(lov.getValue())
+                && "different".equals(property.get()), "miss and query failure preserve the published state");
+        jdbc.title = "recovered";
+        lov.setValue("L");
+        require(jdbc.binds.size() == 6 && "recovered".equals(property.get()), "explicit setter recovers");
+
+        notifications.clear();
+        lov.setValue(null);
+        lov.setValue(null);
+        require(jdbc.binds.size() == 6 && lov.getEntityValue() == null && lov.getValue() == null
+                && notifications.size() == 2 && property.get() == null, "null clears targets once without SQL");
+        lov.valueProperty().set("raw");
+        require(lov.getEntityValue() == null && jdbc.binds.size() == 6, "raw scalar write is not a lookup");
+        lov.setValue(null);
+        require(lov.getValue() == null && jdbc.binds.size() == 6 && notifications.size() == 2,
+                "explicit null clears a raw scalar with an already-null entity");
+        valueProperty.bind(new SimpleStringProperty("bound"));
+        expectSetterFailure(lov, "K");
+        require("bound".equals(lov.getValue()) && lov.getEntityValue() == null && jdbc.binds.size() == 6,
+                "bound scalar stays a raw route and rejects explicit refresh before SQL");
+        valueProperty.unbind();
+        lov.setValue(null);
+
+        var selected = new Row();
+        selected.setId("L");
+        selected.setTitle("choice");
+        var choice = JInvEntityLov.class.getDeclaredMethod("choiceResult", boolean.class, Object.class, BiConsumer.class);
+        choice.setAccessible(true);
+        var callbacks = new ArrayList<Boolean>();
+        BiConsumer<Boolean, ILov<String>> callback = (accepted, source) -> callbacks.add(accepted);
+        choice.invoke(lov, true, selected, callback);
+        require(jdbc.binds.size() == 6 && callbacks.equals(List.of(true)) && lov.getEntityValue() == selected
+                && "L".equals(lov.getValue()) && "choice".equals(property.get()),
+                "choice installs its existing row without SQL");
+        selected = new Row();
+        selected.setId("L");
+        selected.setTitle("existing");
+        lov.setEntityValue(selected);
+        require(jdbc.binds.size() == 6 && lov.getEntityValue() == selected && "existing".equals(property.get()),
+                "direct entity assignment updates equal-key dependents without SQL");
+        lov.setCheck((value, publish) -> { throw new AssertionError("explicit custom setter invoked the predicate"); });
+        lov.setValue("custom");
+        var subclass = new JInvEntityLov<Row, String>(Row.class, "ID", Row::getId) {};
+        subclass.setValue("extension");
+        require(jdbc.binds.size() == 6 && "custom".equals(lov.getValue()) && lov.getEntityValue() == selected
+                && "extension".equals(subclass.getValue()) && subclass.getEntityValue() == null,
+                "custom predicate and external subclass retain scalar-only setter behavior");
+        System.out.printf("LOV-003A EXPLICIT PASS queries=%d prepares=%d closes=%d%n",
+                jdbc.binds.size(), jdbc.prepares, jdbc.closes);
+    }
+
+    private static void expectSetterFailure(JInvEntityLov<Row, String> lov, String key) {
+        try {
+            lov.setValue(key);
+            throw new AssertionError("explicit setter should reject " + key);
+        } catch (JInvLovException expected) {
+            // The caller can distinguish failure from successful publication.
+        }
     }
 
     private static void publication(JInvEntityLov<Row, String> lov, Jdbc jdbc, String mode) {

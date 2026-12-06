@@ -112,16 +112,12 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
         this.valueColumnName = valueColumnName;
         this.valueCallback   = valueCallback;
 
-        entityValue.addListener((ObservableValue<? extends P> observable, P oldValue, P newValue) -> {
-            Callback<P, T> vc = getValueCallback();
-            if( vc != null )
-                setValue(vc.call(newValue));
-            notifyBoundControls  (newValue);
-            notifyBoundProperties(newValue);
-            if (stockCheck != null) {
-                stockCheck.publicationComplete = true;
-            }
-        });
+        if (usesStockCheck()) {
+            // A new row may compare equal to the old one. Keep ordinary ChangeListener semantics.
+            entityValue.addListener(observable -> publishEntity(entityValue.get()));
+        } else {
+            entityValue.addListener((observable, oldValue, newValue) -> publishEntity(newValue));
+        }
 
         if( this.valueCallback == null )
         {
@@ -153,6 +149,35 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
                 return entityMetaData.getIDList().get(0).getColumnName(getTaskContext().dialect());
         }
         return valueColumnName;
+    }
+
+    private void publishEntity(P row) {
+        StockCheck check = stockCheck;
+        boolean checking = check != null && check.checking;
+        if (checking) {
+            if (check.publicationStarted) {
+                check.invalidate();
+            }
+            check.publicationStarted = true;
+        }
+
+        T projected = null;
+        if (row == null && checking && check.clearing) {
+            valueProperty().set(null);
+        } else {
+            Callback<P, T> callback = getValueCallback();
+            if (callback != null) {
+                projected = callback.call(row);
+                valueProperty().set(projected);
+            } else if (checking) {
+                projected = getValue();
+            }
+        }
+        notifyBoundControls(row);
+        notifyBoundProperties(row);
+        if (checking) {
+            check.publicationComplete = Objects.equals(projected, getValue());
+        }
     }
 
     /** */
@@ -433,9 +458,25 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
         return getClass() == JInvEntityLov.class;
     }
 
+    private boolean usesStockPredicate(BiPredicate<T, Boolean> check) {
+        return usesStockCheck() && (check == null || check == stockCheck);
+    }
+
+    @Override
+    boolean loadExplicitValue(T value, BiPredicate<T, Boolean> check) {
+        if (!usesStockPredicate(check)) {
+            return false;
+        }
+        getCheck();
+        if (!stockCheck.execute(value, true, true)) {
+            throw new JInvLovException(fore.getString("OSHIBKA_PRI_PROVERKE_ZNACHENIYA"));
+        }
+        return true;
+    }
+
     @Override
     boolean checkEqualCandidate(T candidate, BiPredicate<T, Boolean> check) {
-        return usesStockCheck() && (check == null || check == stockCheck)
+        return usesStockPredicate(check)
                 && (!(candidate instanceof String text) || !text.isEmpty());
     }
 
@@ -474,11 +515,16 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
         private T checkedValue;
         private boolean checking;
         private boolean interrupted;
+        private boolean publicationStarted;
         private boolean publicationComplete;
+        private boolean clearing;
 
         private StockCheck() {
             valueProperty().addListener(observable -> {
                 checkedValue = null;
+                if (checking && publicationComplete) {
+                    invalidate();
+                }
                 getValue();
             });
             entityValueProperty().addListener(observable -> {
@@ -494,19 +540,24 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
 
         @Override
         public boolean test(T candidate, Boolean publish) {
+            return execute(candidate, publish, false);
+        }
+
+        private boolean execute(T candidate, Boolean publish, boolean refresh) {
             if (checking) {
                 invalidate();
                 return false;
             }
+            if (refresh && (valueProperty().isBound() || entityValueProperty().isBound())) {
+                return false;
+            }
             checking = true;
             interrupted = false;
+            publicationStarted = false;
+            publicationComplete = false;
             try {
                 if (candidate == null) {
-                    if (publish) {
-                        checkedValue = null;
-                        setEntityValue(null);
-                    }
-                    return true;
+                    return !publish || clear(refresh);
                 }
 
                 CheckConfiguration<P> current = checkConfiguration();
@@ -516,22 +567,19 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
                 if (interrupted) {
                     return false;
                 }
-                if (checkedValue != null && checkedValue.equals(candidate)) {
+                if (!refresh && checkedValue != null && checkedValue.equals(candidate)) {
                     return true;
                 }
                 checkedValue = null;
                 ownedDataSet.setParameter("lov_parameter", candidate);
                 ownedDataSet.executeQuery();
-                if (interrupted || valueDataSet != ownedDataSet || !current.matches(checkConfiguration())
-                        || ownedDataSet.isEmpty()) {
+                if (!isCurrent(current) || publicationStarted || ownedDataSet.isEmpty()) {
                     return false;
                 }
                 if (publish) {
                     P row = ownedDataSet.getRow(0);
-                    publicationComplete = false;
                     setEntityValue(row);
-                    if (!publicationComplete || interrupted || getEntityValue() != row
-                            || valueDataSet != ownedDataSet || !current.matches(checkConfiguration())) {
+                    if (!publicationComplete || !isCurrent(current) || getEntityValue() != row) {
                         return false;
                     }
                     if (mayReuse(current, candidate) && candidate.equals(getValue())) {
@@ -549,8 +597,30 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
                 }
                 throw new JInvLovException(failure);
             } finally {
+                clearing = false;
                 checking = false;
             }
+        }
+
+        private boolean isCurrent(CheckConfiguration<P> current) {
+            if (interrupted || valueDataSet != ownedDataSet) {
+                return false;
+            }
+            // Reading configuration can call a user-supplied TaskContext.
+            return current.matches(checkConfiguration()) && !interrupted && valueDataSet == ownedDataSet;
+        }
+
+        private boolean clear(boolean refresh) {
+            checkedValue = null;
+            clearing = refresh;
+            if (getEntityValue() != null) {
+                setEntityValue(null);
+            } else if (refresh && getValue() != null) {
+                publishEntity(null);
+            } else {
+                return true;
+            }
+            return publicationComplete && !interrupted && getEntityValue() == null;
         }
 
         private boolean mayReuse(CheckConfiguration<P> current, T candidate) {
