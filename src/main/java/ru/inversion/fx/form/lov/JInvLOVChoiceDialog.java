@@ -39,6 +39,17 @@ public class JInvLOVChoiceDialog extends ViewLovController<Object[], PLovParam> 
         super.initDialog(dataSet, false);
     }
 
+    @Override
+    protected boolean onOK() {
+        if (getClass() == JInvLOVChoiceDialog.class && getLov().getClass() == JInvLOV.class) {
+            Object[] row = dataSet.isEmpty() ? null : dataSet.getCurrentRow();
+            if (row == null || row.length == 0) {
+                return false;
+            }
+        }
+        return super.onOK();
+    }
+
     /**
      * Returns the currently selected item in the dialog.
      */

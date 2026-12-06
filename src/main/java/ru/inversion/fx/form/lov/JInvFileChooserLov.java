@@ -154,23 +154,10 @@ public class JInvFileChooserLov extends AbstractLovBase<File> {
 
         if( S.isNotNullOrEmpty(filterString) ) {
 
-            File dir = new File(filterString);
-
-            if( !dir.exists() )
-                 dir = dir.getParentFile();
-
-            if( dir.exists() )
-            {
-                if( dir.isDirectory() )
-                    fc.initialDirectory(dir);
-
-                else {
-
-                    dir = dir.getParentFile();
-
-                    if( dir.exists() && dir.isDirectory() )
-                        fc.initialDirectory(dir);
-                }
+            File path = new File(filterString).getAbsoluteFile();
+            File directory = path.isDirectory() ? path : path.getParentFile();
+            if (directory != null && directory.isDirectory()) {
+                fc.initialDirectory(directory);
             }
         }
 

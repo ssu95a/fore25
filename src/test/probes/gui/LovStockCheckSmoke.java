@@ -12,11 +12,18 @@ import ru.inversion.fx.app.service.ViewPrefAppService;
 import ru.inversion.fx.form.Binder;
 import ru.inversion.fx.form.FXEntity;
 import ru.inversion.fx.form.JInvFXFormController;
+import ru.inversion.fx.form.ViewContext;
+import ru.inversion.fx.form.AbstractBaseController.FormReturnEnum;
 import ru.inversion.fx.form.controls.JInvTextField;
 import ru.inversion.fx.form.lov.ILov;
 import ru.inversion.fx.form.lov.JInvEntityLov;
 import ru.inversion.fx.form.lov.JInvFileChooserLov;
 import ru.inversion.fx.form.lov.JInvLOV;
+import ru.inversion.fx.form.lov.JInvLOVChoiceDialog;
+import ru.inversion.fx.form.lov.JInvDirectoryChooserLov;
+import ru.inversion.fx.form.lov.PLovParam;
+import ru.inversion.fx.form.lov.PLovMarkableParam;
+import ru.inversion.fx.form.lov.ViewLovController;
 import ru.inversion.fx.form.lov.exceptions.JInvLovException;
 import ru.inversion.fx.form.valid.validators.LovValidator;
 import ru.inversion.tc.TaskContext;
@@ -161,12 +168,32 @@ public final class LovStockCheckSmoke {
             scalarDispatch(context, jdbc);
             return;
         }
+        if (mode.equals("scalar-context")) {
+            scalarContext(context, jdbc);
+            return;
+        }
         if (mode.equals("file-dispatch")) {
             fileDispatch();
             return;
         }
         if (mode.equals("legacy-dispatch")) {
             legacyDispatch(context, jdbc);
+            return;
+        }
+        if (mode.equals("scalar-no-row")) {
+            scalarNoRow();
+            return;
+        }
+        if (mode.equals("entity-null-callback")) {
+            entityNullCallback();
+            return;
+        }
+        if (mode.equals("chooser-relative")) {
+            chooserRelative();
+            return;
+        }
+        if (mode.equals("choice-completion")) {
+            choiceCompletion();
             return;
         }
         var lov = new JInvEntityLov<Row, String>(Row.class, "ID", row -> row == null ? null : row.getId());
@@ -329,6 +356,45 @@ public final class LovStockCheckSmoke {
         System.out.printf("LOV-004 SCALAR PASS queries=%d prepares=%d closes=%d%n", jdbc.binds.size(), jdbc.prepares, jdbc.closes);
     }
 
+    private static void scalarContext(TaskContext context, Jdbc original) throws Exception {
+        var lov = new JInvLOV();
+        lov.setTaskContext(context);
+        lov.setSqlSelect("select ID, OTHER from LOV_SOURCE where DEP = :dep");
+        lov.addColumn("ID", Long.class, "ID", 80, null);
+        lov.setParameters(ParametersByName.of(Map.of("dep", "original")));
+        var field = new JInvTextField();
+        field.setLOV(lov, true);
+        var validator = new LovValidator(field);
+        require(validator.validate("1") == null && original.binds.size() == 1, "initial context is used");
+
+        var replacement = new Jdbc();
+        var connection = replacement.connection();
+        lov.setTaskContext(new TaskContext() {
+            @Override public Connection getConnection() { return connection; }
+        });
+        lov.getColumnList().clear();
+        lov.addColumn("OTHER", Long.class, "Other", 80, null);
+        var notifications = new ArrayList<Object>();
+        lov.valueProperty().addListener((observable, before, value) -> notifications.add(value));
+        require(validator.validate("1") == null && replacement.binds.size() == 1 && original.binds.size() == 1
+                && replacement.sql.getLast().contains("q.OTHER") && notifications.isEmpty(),
+                "new context and column are used without an equal scalar notification");
+        lov.setParameters(ParametersByName.of(name -> {
+            try {
+                lov.close();
+            } catch (Exception failure) {
+                throw new AssertionError(failure);
+            }
+            return "retired";
+        }));
+        require(validator.validate("2") != null && replacement.binds.size() == 1
+                && replacement.prepares == replacement.closes && notifications.isEmpty(),
+                "retirement from a bind callback stops execution and closes the owned statement");
+        require(validator.validateOnOk("2") != null && replacement.connectionCloses == 0,
+                "closed instance cannot reopen and leaves replacement connection borrowed");
+        System.out.println("LOV-004 CONTEXT PASS");
+    }
+
     private static void fileDispatch() throws Exception {
         var folder = java.nio.file.Files.createTempDirectory(java.nio.file.Path.of("target/lov-004"), "file-");
         var file = java.nio.file.Files.createFile(folder.resolve("existing.txt")).toFile();
@@ -405,6 +471,156 @@ public final class LovStockCheckSmoke {
         require(validator.validateOnOk("x") == null && jdbc.binds.isEmpty(),
                 "local markable keeps its specialized legacy route");
         System.out.println("LOV-004 LEGACY PASS");
+    }
+
+    private static final class ScalarRows extends SQLDataSet<Object[]> {
+        Object[] selected;
+        @Override public boolean isEmpty() { return selected == null; }
+        @Override public Object[] getCurrentRow() { return selected; }
+    }
+
+    private static void scalarNoRow() throws Exception {
+        var provider = new JInvLOV();
+        provider.addColumn("ID", Long.class, "ID", 80, null);
+        var target = new SimpleStringProperty("before");
+        provider.addColumn("TITLE", String.class, "Title", 80, target);
+        var constructor = PLovParam.class.getDeclaredConstructor(JInvLOV.class, String.class);
+        constructor.setAccessible(true);
+        var data = constructor.newInstance(provider, "");
+        var controller = new JInvLOVChoiceDialog();
+        controller.setDataObject(data);
+        setFixtureField(ViewLovController.class, controller, "paramObject", data);
+        setFixtureField(ViewLovController.class, controller, "lov", provider);
+        var rows = new ScalarRows();
+        setFixtureField(JInvLOVChoiceDialog.class, controller, "dataSet", rows);
+        var onOK = ViewLovController.class.getDeclaredMethod("onOK");
+        onOK.setAccessible(true);
+        require(!(boolean) onOK.invoke(controller) && "before".equals(target.get()),
+                "ordinary scalar OK without a row is vetoed");
+        rows.selected = new Object[]{null, "selected"};
+        require((boolean) onOK.invoke(controller) && data.getResult() == null && "selected".equals(target.get()),
+                "a real row with a null return is accepted");
+        System.out.println("LOV-004 SCALAR ROW PASS");
+    }
+
+    private static void setFixtureField(Class<?> type, Object owner, String name, Object value)
+            throws ReflectiveOperationException {
+        var field = type.getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(owner, value);
+    }
+
+    private static void entityNullCallback() throws Exception {
+        var lov = new JInvEntityLov<Row, String>(Row.class, "ID", Row::getId);
+        var row = new Row();
+        row.setId("K");
+        var complete = JInvEntityLov.class.getDeclaredMethod("choiceResult", boolean.class, Object.class, BiConsumer.class);
+        complete.setAccessible(true);
+        complete.invoke(lov, true, row, null);
+        require(lov.getEntityValue() == row && "K".equals(lov.getValue()), "null callback permits entity publication");
+        var results = new ArrayList<Boolean>();
+        BiConsumer<Boolean, ILov<String>> callback = (accepted, source) -> results.add(accepted);
+        complete.invoke(lov, false, null, callback);
+        require(lov.getEntityValue() == row && results.equals(List.of(false)), "entity cancel reports once without writes");
+        System.out.println("LOV-004 ENTITY COMPLETION PASS");
+    }
+
+    private static void chooserRelative() {
+        var reachedNativeBoundary = new IllegalStateException("before native chooser");
+        var view = new ViewContext(new javafx.stage.Stage()) {
+            @Override public javafx.stage.Stage getStageOrPrimaryStage() { throw reachedNativeBoundary; }
+        };
+        var missing = "lov-004-relative-" + java.util.UUID.randomUUID() + ".txt";
+        int reached = 0;
+        for (var provider : List.of(new JInvFileChooserLov(), new JInvDirectoryChooserLov())) {
+            try {
+                provider.showChoiceList(view, missing, null);
+                throw new AssertionError("native boundary was not reached");
+            } catch (RuntimeException failure) {
+                if (failure == reachedNativeBoundary) {
+                    reached++;
+                } else {
+                    System.out.println(provider.getClass().getSimpleName() + ": " + failure);
+                }
+            }
+        }
+        require(reached == 2, "relative path reaches both native boundaries without showing");
+        System.out.println("LOV-004 CHOOSER PATH PASS");
+    }
+
+    private static void choiceCompletion() throws Exception {
+        var scalar = new JInvLOV();
+        scalar.addColumn("ID", Long.class, "ID", 80, null);
+        scalar.setValue(1L);
+        var constructor = PLovParam.class.getDeclaredConstructor(JInvLOV.class, String.class);
+        constructor.setAccessible(true);
+        var data = constructor.newInstance(scalar, "");
+        var terminal = JInvLOV.class.getDeclaredMethod("completeChoice", FormReturnEnum.class,
+                PLovParam.class, BiConsumer.class);
+        terminal.setAccessible(true);
+        var scalarResults = new ArrayList<String>();
+        BiConsumer<Boolean, ILov<Object>> scalarCallback =
+                (ok, provider) -> scalarResults.add(ok + ":" + provider.getValue());
+        terminal.invoke(scalar, FormReturnEnum.RET_CANCEL, data, scalarCallback);
+        require(scalarResults.equals(List.of("false:1")), "normal scalar cancel reports once with prior value");
+        terminal.invoke(scalar, FormReturnEnum.RET_OK, data, scalarCallback);
+        require(scalarResults.equals(List.of("false:1", "true:null")), "accepted null row value publishes before callback");
+        data.setResult("4");
+        terminal.invoke(scalar, FormReturnEnum.RET_OK, data, null);
+        require(Long.valueOf(4).equals(scalar.getValue()), "null scalar callback still publishes converted result");
+        scalar.valueProperty().bind(new javafx.beans.property.SimpleObjectProperty<>(7L));
+        try {
+            terminal.invoke(scalar, FormReturnEnum.RET_OK, data, scalarCallback);
+            throw new AssertionError("scalar publication failure expected");
+        } catch (java.lang.reflect.InvocationTargetException failure) {
+            require(failure.getCause() instanceof RuntimeException && scalarResults.size() == 2,
+                    "publication failure does not report success");
+        }
+        scalar.valueProperty().unbind();
+        var callbackFailure = new IllegalStateException("fixture callback failed");
+        BiConsumer<Boolean, ILov<Object>> throwing = (ok, provider) -> {
+            scalarResults.add("thrown:" + ok);
+            throw callbackFailure;
+        };
+        try {
+            terminal.invoke(scalar, FormReturnEnum.RET_OK, data, throwing);
+            throw new AssertionError("callback exception expected");
+        } catch (java.lang.reflect.InvocationTargetException failure) {
+            require(failure.getCause() == callbackFailure && scalarResults.size() == 3
+                    && "thrown:true".equals(scalarResults.getLast()), "callback failure never produces a second outcome");
+        }
+
+        var directory = new JInvDirectoryChooserLov();
+        directory.setFileName("child.txt");
+        var selected = new java.io.File("target/lov-004").getAbsoluteFile();
+        var directoryTerminal = JInvDirectoryChooserLov.class.getDeclaredMethod("completeChoice", java.io.File.class,
+                BiConsumer.class);
+        directoryTerminal.setAccessible(true);
+        var directoryResults = new ArrayList<Boolean>();
+        BiConsumer<Boolean, ILov<java.io.File>> directoryCallback = (ok, provider) -> directoryResults.add(ok);
+        directoryTerminal.invoke(directory, selected, directoryCallback);
+        directoryTerminal.invoke(directory, null, directoryCallback);
+        require(directoryResults.equals(List.of(true, false))
+                && directory.getValue().equals(new java.io.File(selected, "child.txt")),
+                "directory selection retains optional file name and cancel reports false once");
+
+        var markableType = Class.forName("ru.inversion.fx.form.controls.filter.impl.ChoiceFilterController$JInvLOVMarkable");
+        var markableCtor = markableType.getDeclaredConstructor(Class.class);
+        markableCtor.setAccessible(true);
+        var markable = (JInvLOV) markableCtor.newInstance(Row.class);
+        var markableData = new PLovMarkableParam<>(Row.class, markable, "");
+        markableData.setResult("13");
+        var markerTerminal = markableType.getDeclaredMethod("completeChoice", FormReturnEnum.class,
+                PLovMarkableParam.class, BiConsumer.class);
+        markerTerminal.setAccessible(true);
+        var markableResults = new ArrayList<String>();
+        BiConsumer<Boolean, ILov<Object>> markerCallback =
+                (ok, provider) -> markableResults.add(ok + ":" + provider.getValue());
+        markerTerminal.invoke(markable, FormReturnEnum.RET_OK, markableData, markerCallback);
+        markerTerminal.invoke(markable, FormReturnEnum.RET_CANCEL, markableData, markerCallback);
+        require(markableResults.equals(List.of("true:13", "false:13")) && Long.valueOf(13).equals(markable.getValue()),
+                "markable retains Long marker semantics and reports cancel once");
+        System.out.println("LOV-004 TERMINAL PASS");
     }
 
     private static void callbackRestoration(JInvEntityLov<Row, String> lov, Jdbc jdbc, String mode)

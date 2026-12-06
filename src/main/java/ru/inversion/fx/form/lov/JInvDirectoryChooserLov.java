@@ -34,11 +34,11 @@ public class JInvDirectoryChooserLov extends AbstractLovBase<File> {
         if( dirChooser.getInitialDirectory() == null )
         {
             if (S.isNotNullOrEmpty(filterString)) {
-                final Path path = Paths.get(filterString);
+                final Path path = Paths.get(filterString).toAbsolutePath();
                 // Если путь является файлом, а не директорией - берем папку файла
                 if (Files.isDirectory(path)) {
                     dirChooser.setInitialDirectory(path.toFile());
-                } else {
+                } else if (path.getParent() != null) {
                     dirChooser.setInitialDirectory(path.getParent().toFile());
                 }
             } else {
@@ -46,12 +46,14 @@ public class JInvDirectoryChooserLov extends AbstractLovBase<File> {
             }
         }
 
-        if (!dirChooser.getInitialDirectory().isDirectory()){
+        if (dirChooser.getInitialDirectory() == null || !dirChooser.getInitialDirectory().isDirectory()){
             dirChooser.setInitialDirectory(Paths.get(System.getProperty("user.home")).toFile());
         }
 
-        final File selectedDirectory = dirChooser.showDialog(vc.getStageOrPrimaryStage());
+        completeChoice(dirChooser.showDialog(vc.getStageOrPrimaryStage()), clb);
+    }
 
+    private void completeChoice(File selectedDirectory, BiConsumer<Boolean, ILov<File>> clb) {
         if( selectedDirectory != null)
         {
             if( S.isNotNullOrEmpty(fileName) )
@@ -59,8 +61,9 @@ public class JInvDirectoryChooserLov extends AbstractLovBase<File> {
              else
                 setValue(selectedDirectory);
 
-            if (clb != null)
-                clb.accept(true, this);
+        }
+        if (clb != null) {
+            clb.accept(selectedDirectory != null, this);
         }
     }
 

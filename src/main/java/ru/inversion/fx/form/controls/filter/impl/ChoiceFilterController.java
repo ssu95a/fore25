@@ -948,26 +948,25 @@ public class ChoiceFilterController extends JInvFXFormController<PFrmFilter> {
                         .bundle(BaseApp.APP().getCommonResourceBundle())
                         .dataObject(markableParam)
                         .dialogMode(FormModeEnum.VM_CHOICE)
-                        .callback((formReturnEnum, controller) -> {
-                            if (formReturnEnum == FormReturnEnum.RET_OK)
-                            {
-                                // Считаем, если выбор пометки
-                                // то вертается markerId
-                                setValue( TypeConverter.convert (
-                                            controller.getDataObject().getResult(),
-                                            Long.class
-                                          )
-                                );
-
-                                clb.accept(true, this);
-                            }
-                        })
+                        .callback((formReturnEnum, controller) -> completeChoice(formReturnEnum, markableParam, clb))
                         .modal(true)
                         .show();
             } catch (Throwable th) {
                 JInvErrorService.handleException(vc.getStage(), th);
             }
 
+        }
+
+        private void completeChoice(FormReturnEnum result, PLovMarkableParam<?> data,
+                BiConsumer<Boolean, ILov<Object>> callback) {
+            if (result == FormReturnEnum.RET_OK) {
+                setValue(TypeConverter.convert(data.getResult(), Long.class));
+                if (callback != null) {
+                    callback.accept(true, this);
+                }
+            } else if (result == FormReturnEnum.RET_CANCEL && callback != null) {
+                callback.accept(false, this);
+            }
         }
 
         public Long getMarkerId() {

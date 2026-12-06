@@ -106,13 +106,7 @@ public class JInvLOV extends AbstractLovBase<Object> implements AutoCloseable {
 					.bundle(BaseApp.APP().getCommonResourceBundle())
 					.dataObject(lovParam)
 					.dialogMode(AbstractBaseController.FormModeEnum.VM_CHOICE)
-					.callback((formReturnEnum, controller) -> {
-						if (formReturnEnum == AbstractBaseController.FormReturnEnum.RET_OK) {
-							setValue(TypeConverter.convert(controller.getDataObject().getResult(),
-									getColumnList().get(0).getColumnClass()));
-							clb.accept(true, this);
-						}
-					})
+					.callback((formReturnEnum, controller) -> completeChoice(formReturnEnum, lovParam, clb))
 					.modal(true)
 					.show();
 
@@ -137,6 +131,19 @@ public class JInvLOV extends AbstractLovBase<Object> implements AutoCloseable {
 
     }
 
+
+    private void completeChoice(AbstractBaseController.FormReturnEnum result, PLovParam data,
+            BiConsumer<Boolean, ILov<Object>> callback) {
+        if (result == AbstractBaseController.FormReturnEnum.RET_OK) {
+            setValue(TypeConverter.convert(data.getResult(), getColumnList().getFirst().getColumnClass()));
+            if (callback != null) {
+                callback.accept(true, this);
+            }
+        } else if (result == AbstractBaseController.FormReturnEnum.RET_CANCEL
+                && getClass() == JInvLOV.class && callback != null) {
+            callback.accept(false, this);
+        }
+    }
 
     private BiPredicate<Object, Boolean> defaultCheck;
     private boolean closed;
@@ -174,9 +181,7 @@ public class JInvLOV extends AbstractLovBase<Object> implements AutoCloseable {
 
     private boolean queryValue(Object candidate, boolean publish) {
         try {
-            if (closed) {
-                throw new IllegalStateException("LOV is closed");
-            }
+            requireOpen();
             JInvLOVColumn column = getValueColumn();
             if (column == null) {
                 throw new IllegalStateException(fore.getString("NE_OPREDELENY_STOLBCY_DLYA_LOV"));
@@ -185,27 +190,36 @@ public class JInvLOV extends AbstractLovBase<Object> implements AutoCloseable {
             List<Function> parameters = new ArrayList<>();
             String source = new SQLParser(getSqlSelect()).prepareActualSqlEx(getParameters(), parameters);
             TaskContext context = getTaskContext();
-            String selectExists = context.isPostgreSql() && getClass() == JInvLOV.class
+            String selectExists = getClass() == JInvLOV.class && context.isPostgreSql()
                     ? "select 1 where exists " : "select 1 from dual where exists ";
             String sql = selectExists + "( select 1 from (" + source
                     + ") q where q." + column.getColumnName() + "= ?)";
             boolean found;
+            requireOpen();
             try (PreparedStatement statement = context.getConnection().prepareStatement(sql)) {
                 int index = 1;
                 for (Function parameter : parameters) {
                     statement.setObject(index++, parameter.apply(null));
                 }
                 statement.setObject(index, value);
+                requireOpen();
                 try (ResultSet result = statement.executeQuery()) {
                     found = result.next();
                 }
             }
+            requireOpen();
             if (found && publish && !Objects.equals(value, getValue())) {
                 setValue(value);
             }
             return found;
         } catch (Throwable failure) {
             throw new JInvLovException(fore.getString("OSHIBKA_PRI_PROVERKE_ZNACHENIYA"), failure);
+        }
+    }
+
+    private void requireOpen() {
+        if (closed) {
+            throw new IllegalStateException("LOV is closed");
         }
     }
 

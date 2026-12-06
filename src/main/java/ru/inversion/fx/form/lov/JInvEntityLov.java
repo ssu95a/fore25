@@ -143,7 +143,9 @@ public class JInvEntityLov<P, T> extends AbstractEntityLovBase<P, T> {
         if (ok)
             setEntityValue (val);
 
-        clb.accept (ok, this);
+        if (clb != null) {
+            clb.accept(ok, this);
+        }
     }
 
     public List<JInvEntityLovColumn<P>> getColumnList() {
