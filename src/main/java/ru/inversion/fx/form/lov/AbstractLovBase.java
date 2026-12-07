@@ -49,13 +49,16 @@ public abstract class AbstractLovBase<T> implements ILov<T> {
     /**
      * Меленький лов
      */
-    private final BooleanProperty smallLovProperty = new SimpleBooleanProperty( this, "smallLov", false);
+    private BooleanProperty smallLovProperty;
 
     public BooleanProperty smallLovProperty( ) {
+        if (smallLovProperty == null) {
+            smallLovProperty = new SimpleBooleanProperty(this, "smallLov");
+        }
         return smallLovProperty;
     }
     public boolean isSmallLov() {
-        return smallLovProperty().get();
+        return smallLovProperty != null && smallLovProperty.get();
     }
 
     private ObjectProperty< IBaseControl > controlForProperty;
@@ -66,7 +69,7 @@ public abstract class AbstractLovBase<T> implements ILov<T> {
         return controlForProperty;
     }
     public IBaseControl getControlFor() {
-        return controlForProperty().get();
+        return controlForProperty == null ? null : controlForProperty.get();
     }
     public void setControlFor( IBaseControl controlFor ) {
         this.controlForProperty().set(controlFor);
@@ -109,26 +112,22 @@ public abstract class AbstractLovBase<T> implements ILov<T> {
     }
 
     // Получение заголовка для LOV
-	private final StringProperty title = new SimpleStringProperty( this, "title" ) {
-        @Override
-        public String get() {
-            //Заголовок, заданный кодом
-            String s = super.get();
-            if( S.isNotNullOrEmpty(s) ) {
-                return s;
-            }
-            //LOV_TITLE, если он без шаблонного текста
-            ResourceBundle rb = getResourceBundle();
-            if( rb != null && rb.containsKey( "LOV_TITLE" ) ){
-                final String lovTitle = rb.getString( "LOV_TITLE" );
-                if ( !lovTitle.equals( "LOV_TITLE" ) ){
-                    return lovTitle;
-                }
-            }
-            //Заглушка по умолчанию
-            return fore.getString("VYBOR_IZ_SPISKA");
+    private StringProperty title;
+    private String initialTitle;
+
+    private String displayTitle(String rawTitle) {
+        if (S.isNotNullOrEmpty(rawTitle)) {
+            return rawTitle;
         }
-    };
+        ResourceBundle rb = getResourceBundle();
+        if (rb != null && rb.containsKey("LOV_TITLE")) {
+            String localized = rb.getString("LOV_TITLE");
+            if (!"LOV_TITLE".equals(localized)) {
+                return localized;
+            }
+        }
+        return fore.getString("VYBOR_IZ_SPISKA");
+    }
 
     /** */
     protected final ObjectProperty<T> value = new SimpleObjectProperty<>( this, "value" );
@@ -155,12 +154,30 @@ public abstract class AbstractLovBase<T> implements ILov<T> {
 
 	/** Заголовок LOV */
     public final StringProperty titleProperty() {
+        if (title == null) {
+            title = new SimpleStringProperty(this, "title", initialTitle) {
+                @Override
+                public String get() {
+                    return displayTitle(super.get());
+                }
+            };
+            initialTitle = null;
+        }
         return title;
     }
-	public final String getTitle( ) {
-		return title.get();
-	}
-	public final void setTitle( String title) { this.title.set(title); }
+
+    public final String getTitle() {
+        return title == null ? displayTitle(initialTitle) : title.get();
+    }
+
+    public final void setTitle(String value) {
+        if (title == null) {
+            initialTitle = value;
+        } else {
+            title.set(value);
+        }
+    }
+
     public final AbstractLovBase< T > title( String v ) { setTitle(v); return this; }
 
     /** */
