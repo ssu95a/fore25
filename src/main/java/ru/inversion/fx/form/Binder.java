@@ -454,11 +454,11 @@ public class Binder {
                 // The legacy pair remains even if subsequent LOV or validation setup fails.
                 control.getProperties().put(ManagedBindings.LEGACY_VALUE_LINK, true);
             }
-            generateLov( control, ctrl.getTaskContext() );
+            generateLov(control, ctrl.getTaskContext(), ctrl);
             connectValidMan( ctrl, fxEntity.getPropertyDescriptor(fieldName), control  );
         }
         else
-            generateLov( control, ctrl.getTaskContext() );
+            generateLov(control, ctrl.getTaskContext(), ctrl);
     }
 
     /** */
@@ -591,13 +591,13 @@ public class Binder {
             }
 
             if( control instanceof ILovValueControl )
-                generateLov( (ILovValueControl)control, ctrl.getTaskContext() );
+                generateLov((ILovValueControl) control, ctrl.getTaskContext(), ctrl);
 
             connectValidMan(ctrl, fxEntity.getPropertyDescriptor(fieldName), control);
         }
         else
         if( control instanceof ILovValueControl )
-            generateLov( (ILovValueControl)control, ctrl.getTaskContext() );
+            generateLov((ILovValueControl) control, ctrl.getTaskContext(), ctrl);
 
     }
 
@@ -859,7 +859,11 @@ public class Binder {
 
     /** */
     public static void generateLov( ILovValueControl control, TaskContext tc ) throws ClassNotFoundException {
+        generateLov(control, tc, null);
+    }
 
+    static void generateLov(ILovValueControl control, TaskContext tc, AbstractBaseController<?> owner)
+            throws ClassNotFoundException {
         if( control instanceof JInvTextField )
         {
             final JInvTextField field = (JInvTextField) control;
@@ -867,7 +871,8 @@ public class Binder {
             if( field.getLOV() == null && field.getLovClassName() != null && !field.getLovClassName().trim().isEmpty() ) {
                 final AbstractLovBase<?> lov = JInvEntityLov.generateLov(field, tc, null);
                 if (lov.getClass() == JInvEntityLov.class) {
-                    field.installGeneratedEntityLov((JInvEntityLov<?, ?>) lov);
+                    field.installGeneratedEntityLov((JInvEntityLov<?, ?>) lov,
+                            owner == null ? field.getController() : owner);
                 } else {
                     field.setLOV(lov);
                 }

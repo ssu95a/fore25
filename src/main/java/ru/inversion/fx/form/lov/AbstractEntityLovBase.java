@@ -87,6 +87,7 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> impl
     protected SQLDataSet<P> valueDataSet;
 
     private ConfigDataSet configurator;
+    private boolean installingConfigurator;
     private boolean closed;
     private StockCheck stockCheck;
     private EntityPublication entityPublication;
@@ -194,7 +195,7 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> impl
     /** */
     protected void init( ) {
         requireOpen();
-        if (configurator != null) {
+        if (configurator != null && !installingConfigurator) {
             legacyConfiguration(true);
         }
     }
@@ -594,19 +595,26 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> impl
             }
             return stockCheck;
         }
-        return (value, publish) -> !closed && legacyConfiguration(false).test(value, publish);
+        return (value, publish) -> !closed && !installingConfigurator
+                && legacyConfiguration(false).test(value, publish);
     }
 
     private ConfigDataSet legacyConfiguration(boolean refresh) {
         if (configurator == null || refresh) {
-            CheckConfiguration<P> current = checkConfiguration();
-            if (configurator != null && current.matches(configurator.configuration)) return configurator;
+            installingConfigurator = true;
             try {
-                retireConfigurator();
+                CheckConfiguration<P> current = checkConfiguration();
                 requireOpen();
-                configurator = new ConfigDataSet(current);
-            } catch (Exception failure) {
-                throw new JInvLovException(failure);
+                if (configurator != null && current.matches(configurator.configuration)) return configurator;
+                try {
+                    retireConfigurator();
+                    requireOpen();
+                    configurator = new ConfigDataSet(current);
+                } catch (Exception failure) {
+                    throw new JInvLovException(failure);
+                }
+            } finally {
+                installingConfigurator = false;
             }
         }
         return configurator;
@@ -648,7 +656,7 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> impl
 
     @Override
     Boolean checkConcreteDefault(Object candidate, boolean publish, BiPredicate<T, Boolean> check) {
-        return closed ? Boolean.FALSE : null;
+        return closed || installingConfigurator ? Boolean.FALSE : null;
     }
 
     public SQLDataSet<P> createDataSet(){

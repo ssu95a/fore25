@@ -3074,7 +3074,7 @@ public class AbstractBaseController<T> implements Initializable, IFormStateListe
                     // Если на поле есть класс лова, то генерим лов.
                     if (control instanceof ILovValueControl) {
                         try {
-                            Binder.generateLov((ILovValueControl) control, getTaskContext());
+                            Binder.generateLov((ILovValueControl) control, getTaskContext(), this);
                         } catch (ClassNotFoundException ex) {
                             throw new RuntimeException(ex);
                         }
