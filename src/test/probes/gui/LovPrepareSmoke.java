@@ -207,8 +207,9 @@ public final class LovPrepareSmoke {
         Object[] selection = good
                 ? new Object[]{null, 8L, "last write"}
                 : new Object[] {"invalid-long", mode.equals("primary") ? "changed" : "invalid-long"};
+        boolean[] empty = {false};
         var rows = new SQLDataSet<Object[]>() {
-            @Override public boolean isEmpty() { return false; }
+            @Override public boolean isEmpty() { return empty[0]; }
             @Override public Object[] getCurrentRow() { return selection; }
         };
         setField(controller.getClass(), controller, "dataSet", rows);
@@ -230,11 +231,34 @@ public final class LovPrepareSmoke {
                     throw new AssertionError("onOK wrote a target before accepted completion");
                 }
                 if (mode.equals("scalar-stale")) selection[2] = "changed";
+                if (mode.equals("scalar-veto-retry")) {
+                    empty[0] = true;
+                    assertScalarCloseVeto(controller);
+                    empty[0] = false;
+                    expectChoiceRejection(complete, lov, param, callback);
+                    selection[2] = "retry";
+                    if (!(boolean) onOK.invoke(controller)) throw new AssertionError("fresh retry was vetoed");
+                }
+                if (mode.equals("scalar-prepare-failed-retry")) {
+                    selection[1] = "invalid-long";
+                    try {
+                        onOK.invoke(controller);
+                        throw new AssertionError("invalid repeat preparation was accepted");
+                    } catch (InvocationTargetException failure) {
+                        if (!(failure.getCause() instanceof ru.inversion.utils.converter.TypeConverterException)) {
+                            throw failure;
+                        }
+                    }
+                    selection[1] = 8L;
+                    expectChoiceRejection(complete, lov, param, callback);
+                    selection[2] = "retry";
+                    if (!(boolean) onOK.invoke(controller)) throw new AssertionError("fresh retry was vetoed");
+                }
                 var outcome = mode.equals("scalar-cancel")
                         ? FormReturnEnum.RET_CANCEL
                         : FormReturnEnum.RET_OK;
-                complete.invoke(lov, outcome,
-                        param, callback);
+                complete.invoke(lov, outcome, param, callback);
+                if (outcome == FormReturnEnum.RET_OK) expectChoiceRejection(complete, lov, param, callback);
             }
         } catch (InvocationTargetException failure) {
             System.out.println("failure=" + failure.getCause());
@@ -242,12 +266,43 @@ public final class LovPrepareSmoke {
         }
         System.out.printf("mode=%s first=%s scalar=%s callbacks=%s rejected=%s%n",
                 mode, first.get(), lov.getValue(), callbacks, rejected);
-        boolean success = mode.equals("scalar-success");
+        boolean retry = mode.endsWith("-retry");
+        boolean success = mode.equals("scalar-success") || retry;
         boolean cancel = mode.equals("scalar-cancel");
-        if (rejected == (success || cancel) || !(success ? "last write" : "before").equals(first.get())
+        if (rejected == (success || cancel) || !(retry ? "retry" : success ? "last write" : "before").equals(first.get())
                 || lov.getValue() != null || !callbacks.equals(success ? List.of(true)
                         : cancel ? List.of(false) : List.of())) {
             throw new AssertionError("Unexpected publication state");
+        }
+    }
+
+    private static void assertScalarCloseVeto(JInvLOVChoiceDialog controller) throws Exception {
+        var base = ru.inversion.fx.form.AbstractBaseController.class;
+        var returnField = base.getDeclaredField("returnProperty");
+        returnField.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        var returnProperty = (javafx.beans.property.Property<FormReturnEnum>) returnField.get(controller);
+        returnProperty.setValue(FormReturnEnum.RET_OK);
+        var event = new javafx.event.Event(javafx.stage.WindowEvent.WINDOW_CLOSE_REQUEST);
+        var close = base.getDeclaredMethod("internalOnClose", javafx.event.Event.class);
+        close.setAccessible(true);
+        close.invoke(controller, event);
+        if (!event.isConsumed() || returnProperty.getValue() != null
+                || controller.getLifeCycleState() != ru.inversion.fx.form.LifeCycleStateEnum.RUNTIME) {
+            throw new AssertionError("empty retry did not take the actual controller veto branch");
+        }
+    }
+
+    private static void expectChoiceRejection(java.lang.reflect.Method method, JInvLOV lov, PLovParam param,
+            BiConsumer<Boolean, Object> callback) throws Exception {
+        try {
+            method.invoke(lov, FormReturnEnum.RET_OK, param, callback);
+            throw new AssertionError("stale staged return was accepted");
+        } catch (InvocationTargetException failure) {
+            if (!(failure.getCause() instanceof IllegalStateException)
+                    || !"LOV choice has no prepared return".equals(failure.getCause().getMessage())) {
+                throw failure;
+            }
         }
     }
 
@@ -292,7 +347,22 @@ public final class LovPrepareSmoke {
             if (!(boolean) onOK.invoke(controller) || !"before".equals(first.get()) || !Long.valueOf(7).equals(lov.getValue())) {
                 throw new AssertionError("markable OK must stage return");
             }
+            if (mode.equals("markable-prepare-failed-retry")) {
+                row.getData()[1] = "invalid-long";
+                try {
+                    onOK.invoke(controller);
+                    throw new AssertionError("invalid repeat markable preparation was accepted");
+                } catch (InvocationTargetException failure) {
+                    if (!(failure.getCause() instanceof ru.inversion.utils.converter.TypeConverterException)) {
+                        throw failure;
+                    }
+                }
+                row.getData()[1] = 8L;
+                expectChoiceRejection(terminal, lov, param, callback);
+                if (!(boolean) onOK.invoke(controller)) throw new AssertionError("fresh retry was vetoed");
+            }
             terminal.invoke(lov, FormReturnEnum.RET_OK, param, callback);
+            expectChoiceRejection(terminal, lov, param, callback);
         } catch (InvocationTargetException failure) {
             System.out.println("failure=" + failure.getCause());
             rejected = true;

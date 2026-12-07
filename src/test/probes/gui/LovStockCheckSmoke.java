@@ -170,6 +170,10 @@ public final class LovStockCheckSmoke {
             scalarAdmission(context, jdbc, mode);
             return;
         }
+        if (mode.startsWith("binding-proof-")) {
+            bindingProof(context, jdbc, mode);
+            return;
+        }
         if (mode.equals("prepared-check")) {
             preparedCheck(context, jdbc);
             return;
@@ -946,6 +950,65 @@ public final class LovStockCheckSmoke {
             throw new AssertionError("explicit setter should reject " + key);
         } catch (JInvLovException expected) {
             // The caller can distinguish failure from successful publication.
+        }
+    }
+
+    private static void bindingProof(TaskContext context, Jdbc jdbc, String mode) {
+        var lov = new JInvEntityLov<Row, String>(Row.class, "ID", Row::getId);
+        lov.setTaskContext(context);
+        var first = new SimpleStringProperty("before");
+        var target = new SimpleStringProperty("before");
+        int[] counts = new int[4];
+        first.addListener((o, a, b) -> counts[2]++);
+        target.addListener((o, a, b) -> counts[3]++);
+        boolean[] mutate = {false};
+        javafx.util.Callback<Row, String> replacement = row -> {
+            counts[1]++;
+            return "replacement:" + row.getTitle();
+        };
+        lov.bindProperty(first, row -> {
+            counts[0]++;
+            if (mutate[0] && mode.equals("binding-proof-prepare")) lov.bindProperty(target, replacement);
+            return row.getTitle();
+        });
+        if (!mode.equals("binding-proof-add")) lov.bindProperty(target, Row::getTitle);
+        require(lov.checkValue("K", true) && lov.checkValue("K", true)
+                && jdbc.binds.size() == 1 && counts[0] == 1, "initial check publishes and reuses proof");
+        var previous = lov.getEntityValue();
+        jdbc.title = "fresh";
+        if (mode.equals("binding-proof-add") || mode.equals("binding-proof-rebind")) {
+            lov.bindProperty(target, replacement);
+            boolean accepted = lov.checkValue("K", true);
+            System.out.printf("%s accepted=%s queries=%d callbacks=%d/%d notifications=%d/%d target=%s%n",
+                    mode, accepted, jdbc.binds.size(), counts[0], counts[1], counts[2], counts[3], target.get());
+            require(accepted && jdbc.binds.size() == 2 && counts[0] == 2 && counts[1] == 1
+                    && counts[2] == 2 && counts[3] == (mode.endsWith("-add") ? 1 : 2)
+                    && "replacement:fresh".equals(target.get()) && lov.getEntityValue() != previous,
+                    "changed property binding invalidates proof and publishes once");
+        } else {
+            if (mode.equals("binding-proof-apply")) {
+                first.addListener((o, a, b) -> {
+                    if (mutate[0]) lov.bindProperty(target, replacement);
+                });
+            }
+            mutate[0] = true;
+            boolean rejected = false;
+            try {
+                lov.setValue("K");
+            } catch (JInvLovException expected) {
+                rejected = true;
+            }
+            boolean apply = mode.equals("binding-proof-apply");
+            require(rejected && jdbc.binds.size() == 2 && counts[0] == 2 && counts[1] == 0
+                    && counts[2] == (apply ? 2 : 1) && counts[3] == 1
+                    && (apply ? "fresh" : "first").equals(first.get()) && "first".equals(target.get())
+                    && (lov.getEntityValue() != previous) == apply, "mutation stops stale publication");
+            mutate[0] = false;
+            require(lov.checkValue("K", true) && jdbc.binds.size() == 3 && counts[0] == 3 && counts[1] == 1
+                    && counts[2] == 2 && counts[3] == 2 && "replacement:fresh".equals(target.get()),
+                    "next check queries and applies replacement once");
+            System.out.printf("%s queries=%d callbacks=%d/%d notifications=%d/%d target=%s%n",
+                    mode, jdbc.binds.size(), counts[0], counts[1], counts[2], counts[3], target.get());
         }
     }
 

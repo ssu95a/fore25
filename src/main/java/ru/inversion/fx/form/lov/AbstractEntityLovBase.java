@@ -248,6 +248,7 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
             boundProperties.removeIf ((p)-> p.getKey () == property );
 
         boundProperties.add ( new Pair<> (property, clbk) );
+        returnBindingsChanged();
     }
 
     /**  */
