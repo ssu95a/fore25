@@ -253,10 +253,14 @@ public abstract class AbstractLovBase<T> implements ILov<T> {
         return true;
     }
 
-    void checkStartupValue(T candidate, java.util.function.BooleanSupplier admitted) {
-        if (admitted.getAsBoolean()) {
-            checkValue(candidate, true);
-        }
+    /** Validates for an attachment that can be retired by synchronous callbacks. */
+    public boolean checkAttachedValue(T candidate, boolean publish, java.util.function.BooleanSupplier admission) {
+        return admission.getAsBoolean() && checkValue(candidate, publish) && admission.getAsBoolean();
+    }
+
+    interface StartupAdmission extends java.util.function.BooleanSupplier {
+        void beginScalarWrite();
+        void endScalarWrite();
     }
 
     boolean checkEqualCandidate(T candidate, BiPredicate<T, Boolean> check) {

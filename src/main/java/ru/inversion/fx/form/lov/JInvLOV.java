@@ -213,6 +213,21 @@ public class JInvLOV extends AbstractLovBase<Object> implements AutoCloseable {
 
     @Override
     Boolean checkConcreteDefault(Object candidate, boolean publish, BiPredicate<Object, Boolean> check) {
+        return checkConcreteDefault(candidate, publish, check, null);
+    }
+
+    @Override
+    public boolean checkAttachedValue(Object candidate, boolean publish, java.util.function.BooleanSupplier admission) {
+        if (!admitted(admission)) return false;
+        if (usesDefaultCheck(defaultCheck)) {
+            Boolean concrete = checkConcreteDefault(candidate, publish, defaultCheck, admission);
+            if (concrete != null) return concrete;
+        }
+        return super.checkAttachedValue(candidate, publish, admission);
+    }
+
+    private Boolean checkConcreteDefault(Object candidate, boolean publish, BiPredicate<Object, Boolean> check,
+            java.util.function.BooleanSupplier admission) {
         if (getClass() != JInvLOV.class || (check != null && check != defaultCheck)) {
             return null;
         }
@@ -223,9 +238,11 @@ public class JInvLOV extends AbstractLovBase<Object> implements AutoCloseable {
         if (closed) {
             throw checkFailure(new IllegalStateException("LOV is closed"));
         }
+        if (!admitted(admission)) return false;
         if (candidate == null) {
             if (publish && getValue() != null) {
                 setValue(null);
+                if (!admitted(admission)) return false;
                 if (closed) {
                     throw checkFailure(new IllegalStateException("LOV is closed"));
                 }
@@ -235,15 +252,19 @@ public class JInvLOV extends AbstractLovBase<Object> implements AutoCloseable {
             }
             return true;
         }
-        return queryValue(candidate, publish);
+        return queryValue(candidate, publish, admission);
     }
 
     @Override
     public boolean checkValue(Object candidate) {
-        return queryValue(candidate, false);
+        return queryValue(candidate, false, null);
     }
 
-    private boolean queryValue(Object candidate, boolean publish) {
+    private static boolean admitted(java.util.function.BooleanSupplier admission) {
+        return admission == null || admission.getAsBoolean();
+    }
+
+    private boolean queryValue(Object candidate, boolean publish, java.util.function.BooleanSupplier admission) {
         try {
             requireOpen();
             JInvLOVColumn column = getValueColumn();
@@ -269,29 +290,37 @@ public class JInvLOV extends AbstractLovBase<Object> implements AutoCloseable {
                     + ") q where q." + (definition == null ? column.getColumnName() : definition.columnName()) + "= ?)";
             boolean found;
             requireCurrent(definition);
+            if (!admitted(admission)) return false;
             try (PreparedStatement statement = context.getConnection().prepareStatement(sql)) {
                 int index = 1;
                 for (Function parameter : parameters) {
-                    statement.setObject(index++, parameter.apply(null));
+                    if (!admitted(admission)) return false;
+                    Object parameterValue = parameter.apply(null);
+                    if (!admitted(admission)) return false;
+                    statement.setObject(index++, parameterValue);
                 }
                 statement.setObject(index, value);
                 requireCurrent(definition);
+                if (!admitted(admission)) return false;
                 try (ResultSet result = statement.executeQuery()) {
                     found = result.next();
                 }
             }
+            if (!admitted(admission)) return false;
             requireCurrent(definition);
+            if (!admitted(admission)) return false;
             if (found && publish) {
                 if (!Objects.equals(value, getValue())) {
-                    requireCurrent(definition);
+                    if (!admitted(admission)) return false;
                     setValue(value);
+                    if (!admitted(admission)) return false;
                 }
                 if (!Objects.equals(value, getValue())) {
                     throw new IllegalStateException("LOV value changed during publication");
                 }
                 requireCurrent(definition);
             }
-            return found;
+            return found && admitted(admission);
         } catch (Throwable failure) {
             throw checkFailure(failure);
         }

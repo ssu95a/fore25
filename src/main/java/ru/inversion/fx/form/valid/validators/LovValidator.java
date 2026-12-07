@@ -62,50 +62,57 @@ public class LovValidator extends JInvValidator {
         return validate(value, false);
     }
 
-    private Result validate( Object value, boolean doSetValue )
-    {
+    protected boolean isRegistrationCurrent() {
+        return true;
+    }
 
-        if( disableNextValidation) {
+    private static final Result STALE_VALIDATION = new Result(null, bundle.getString("LOV_VALIDATE"));
+
+    public static boolean isStaleValidation(Result result) {
+        return result == STALE_VALIDATION;
+    }
+
+    public static Result staleValidation() {
+        return STALE_VALIDATION;
+    }
+
+    private Result obsoleteResult() {
+        return lovControl != null && lovControl.isValidateFromLOV() && lovControl.getLOV() != null
+                ? STALE_VALIDATION : null;
+    }
+
+    private Result validate(Object value, boolean publish) {
+        if (!isRegistrationCurrent()) return obsoleteResult();
+        if (disableNextValidation) {
             disableNextValidation = false;
             return null;
         }
-
-        if( lovControl != null)
-        {
-
-            //проверка каждого значения из списка
-            if ( appendFromLOV.get() && value instanceof String ){
-                String[] splitValues = splitValues( (String) value );
-
-                for ( final String splitValue : splitValues ) {
-
-                    Result result = internalValidate( splitValue, doSetValue );
-                    if ( result != null ){
-                        return result;
-                    }
-                }
-                return null;
+        if (lovControl == null) return null;
+        AbstractLovBase<?> provider = lovControl.getLOV();
+        if (provider == null) return null;
+        java.util.function.BooleanSupplier admission =
+                () -> isRegistrationCurrent() && lovControl.getLOV() == provider;
+        if (appendFromLOV.get() && value instanceof String text) {
+            for (String token : splitValues(text)) {
+                Result result = internalValidate(provider, token, publish, admission);
+                if (result != null || !admission.getAsBoolean()) return result;
             }
-            return internalValidate( value, doSetValue );
+            return null;
         }
-
-        return null;
+        return internalValidate(provider, value, publish, admission);
     }
 
-    private Result internalValidate( final Object value, final boolean doSetValue ) {
-        final boolean valid;
-        AbstractLovBase lov = lovControl.getLOV();
-        if (lov != null){
-            try {
-                valid = lov.checkValue(value, doSetValue);
-            } catch (Exception th) {
-                return new Result(th);
-            }
-            if (!valid) {
-                return new Result(null, bundle.getString("LOV_VALIDATE"));
-            }
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private Result internalValidate(AbstractLovBase provider, Object value, boolean publish,
+            java.util.function.BooleanSupplier admission) {
+        if (!admission.getAsBoolean()) return obsoleteResult();
+        try {
+            boolean valid = provider.checkAttachedValue(value, publish, admission);
+            if (!admission.getAsBoolean()) return obsoleteResult();
+            return valid ? null : new Result(null, bundle.getString("LOV_VALIDATE"));
+        } catch (Exception failure) {
+            return new Result(failure);
         }
-        return null;
     }
 
     /**

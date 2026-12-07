@@ -314,10 +314,15 @@ public class JInvEntityLov<P, T> extends AbstractEntityLovBase<P, T> {
             field.textProperty().removeListener(this);
             Platform.runLater(() -> {
                 try {
-                    if (admitted()) {
-                        provider.checkStartupValue(Controls.getValue(field), this::admitted);
-                        if (admitted() && S.isNotNullOrEmpty(field.getText())) {
-                            field.positionCaret(field.getLength());
+                    if (admitted() && S.isNotNullOrEmpty(field.getText())) {
+                        var input = new StartupInput();
+                        field.textProperty().addListener(input);
+                        try {
+                            if (provider.checkAttachedValue(Controls.getValue(field), true, input) && input.getAsBoolean()) {
+                                field.positionCaret(field.getLength());
+                            }
+                        } finally {
+                            field.textProperty().removeListener(input);
                         }
                     }
                 } finally {
@@ -327,7 +332,35 @@ public class JInvEntityLov<P, T> extends AbstractEntityLovBase<P, T> {
         }
 
         private boolean admitted() {
-            return !retired && field.getLOV() == provider && S.isNotNullOrEmpty(field.getText());
+            return !retired && field.getLOV() == provider;
+        }
+
+        private final class StartupInput implements StartupAdmission, ChangeListener<String> {
+            private boolean interrupted;
+            private boolean writingScalar;
+            private boolean projectionObserved;
+
+            @Override
+            public void changed(ObservableValue<? extends String> value, String before, String after) {
+                interrupted |= !writingScalar || projectionObserved;
+                if (writingScalar) projectionObserved = true;
+            }
+
+            @Override
+            public boolean getAsBoolean() {
+                return admitted() && !interrupted;
+            }
+
+            @Override
+            public void beginScalarWrite() {
+                projectionObserved = false;
+                writingScalar = true;
+            }
+
+            @Override
+            public void endScalarWrite() {
+                writingScalar = false;
+            }
         }
 
         private void retire() {

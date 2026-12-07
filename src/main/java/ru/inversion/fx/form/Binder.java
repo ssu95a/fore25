@@ -865,8 +865,12 @@ public class Binder {
             final JInvTextField field = (JInvTextField) control;
 
             if( field.getLOV() == null && field.getLovClassName() != null && !field.getLovClassName().trim().isEmpty() ) {
-                final AbstractLovBase<?> lov = JInvEntityLov.generateLov( field, tc, null );
-                field.setLOV(lov);
+                final AbstractLovBase<?> lov = JInvEntityLov.generateLov(field, tc, null);
+                if (lov.getClass() == JInvEntityLov.class) {
+                    field.installGeneratedEntityLov((JInvEntityLov<?, ?>) lov);
+                } else {
+                    field.setLOV(lov);
+                }
             }
         }
     }

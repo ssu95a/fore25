@@ -395,7 +395,14 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> impl
                 requireCurrent(row, previousValue, callback, clearScalar);
             }
             if (clearScalar || callback != null) {
-                valueProperty().set(projected);
+                StartupAdmission startup = check != null && check.admitted instanceof StartupAdmission current
+                        ? current : null;
+                if (startup != null) startup.beginScalarWrite();
+                try {
+                    valueProperty().set(projected);
+                } finally {
+                    if (startup != null) startup.endScalarWrite();
+                }
                 requireCurrent(row, projected, callback, clearScalar);
             }
             for (Controls.LovValueWrite write : writes) {
@@ -682,15 +689,16 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> impl
     }
 
     @Override
-    void checkStartupValue(T candidate, java.util.function.BooleanSupplier admitted) {
+    public boolean checkAttachedValue(T candidate, boolean publish, java.util.function.BooleanSupplier admitted) {
         if (!usesStockCheck() || !usesDefaultCheck(stockCheck)) {
-            super.checkStartupValue(candidate, admitted);
-            return;
+            return super.checkAttachedValue(candidate, publish, admitted);
         }
-        if (admitted.getAsBoolean()) {
-            getCheck();
-            stockCheck.execute(candidate, true, false, admitted);
+        if (closed || !admitted.getAsBoolean()) return false;
+        if ((candidate == null || !checkEqualCandidate(candidate, stockCheck)) && Objects.equals(candidate, getValue())) {
+            return true;
         }
+        getCheck();
+        return stockCheck.execute(candidate, publish, false, admitted);
     }
 
     private boolean usesStockPredicate(BiPredicate<T, Boolean> check) {
@@ -809,6 +817,7 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> impl
             publicationStarted = false;
             publicationComplete = false;
             try {
+                if (!stillAdmitted()) return false;
                 if (candidate == null) {
                     return !publish || clear(refresh);
                 }
@@ -825,6 +834,7 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> impl
                 }
                 checkedValue = null;
                 ownedDataSet.setParameter("lov_parameter", candidate);
+                if (!stillAdmitted()) return false;
                 ownedDataSet.executeQuery();
                 if (!isCurrent(current) || publicationStarted || ownedDataSet.isEmpty()) {
                     return false;
@@ -888,7 +898,7 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> impl
             } else {
                 return true;
             }
-            return publicationComplete && !interrupted && getEntityValue() == null;
+            return publicationComplete && stillAdmitted() && getEntityValue() == null;
         }
 
         private boolean mayReuse(CheckConfiguration<P> current, T candidate) {
@@ -966,11 +976,12 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> impl
                         owned.setFilter(column + " = :lov_parameter", true, true);
                     }
                 }
+                requireOpen();
             } catch (RuntimeException | Error failure) {
                 try {
                     owned.close();
                 } catch (Exception cleanup) {
-                    failure.addSuppressed(cleanup);
+                    if (cleanup != failure) failure.addSuppressed(cleanup);
                 }
                 throw failure;
             }

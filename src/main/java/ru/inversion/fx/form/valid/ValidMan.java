@@ -229,19 +229,7 @@ public class ValidMan implements Serializable {
         if (cvList.stream().anyMatch(entry -> entry.getKey() == control && entry.getValue() instanceof LovValidator)) {
             return null;
         }
-        var validator = new LovValidator(control) {
-            private boolean retired;
-
-            @Override
-            public Result validate(Object value) {
-                return !retired && current.getAsBoolean() ? super.validate(value) : null;
-            }
-
-            @Override
-            public Result validateOnOk(Object value) {
-                return !retired && current.getAsBoolean() ? super.validateOnOk(value) : null;
-            }
-        };
+        var validator = new OwnedLovValidator(control, current);
         var registration = new Pair<Control, Validator>(control, validator);
         Runnable release = () -> {
             validator.retired = true;
@@ -258,6 +246,33 @@ public class ValidMan implements Serializable {
             }
             throw failure;
         }
+    }
+
+    private static final class OwnedLovValidator extends LovValidator {
+        private final BooleanSupplier current;
+        private boolean retired;
+
+        OwnedLovValidator(JInvTextField control, BooleanSupplier current) {
+            super(control);
+            this.current = current;
+        }
+
+        @Override
+        protected boolean isRegistrationCurrent() {
+            return !retired && current.getAsBoolean();
+        }
+    }
+
+    private boolean hasNewLovValidator(List<Pair<Control, Validator>> snapshot, Control scope) {
+        if (snapshot.equals(cvList)) return false;
+        for (var entry : cvList) {
+            if ((scope == null || scope == entry.getKey())
+                    && entry.getValue() instanceof OwnedLovValidator owned && owned.isRegistrationCurrent()
+                    && snapshot.stream().noneMatch(previous -> previous == entry)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Registers Binder-owned entries and returns a release for those exact entries. */
@@ -485,7 +500,7 @@ public class ValidMan implements Serializable {
                 if (!valid || choiceDialogShown || isInErrorState(control)) {
                     pending = true;
                     reportValidationFailure();
-                    if (showError && result[0] != null) {
+                    if (showError && result[0] != null && !LovValidator.isStaleValidation(result[0])) {
                         getDecorator().markFocusedControlOnError(control, result[0]);
                     }
                     return false;
@@ -656,12 +671,19 @@ public class ValidMan implements Serializable {
             isOk = reqValidator.validate( getDecorator() );
         }
         // 3. Запускаем валидацию пар "Контрол-Валидатор"
-        if ( isOk ){
-            isOk = flushStringEditors(participants) && validateCvPairs();
+        List<Pair<Control, Validator>> validatedPairs = List.of();
+        if (isOk && (isOk = flushStringEditors(participants))) {
+            validatedPairs = new ArrayList<>(cvList);
+            isOk = validateCvPairs(validatedPairs);
         }
         // 4. Запускаем валидаторы формы
         if ( isOk ){
             isOk = validateFormValidators();
+        }
+
+        if (isOk && hasNewLovValidator(validatedPairs, null)) {
+            clearSuccessEvent();
+            isOk = false;
         }
 
         if ( !isExternalOk ){
@@ -699,11 +721,10 @@ public class ValidMan implements Serializable {
     private Window lastUsedWindow = null;
 
     /** Валидация всех пар "контрол-валидатор" */
-    private boolean validateCvPairs(){
+    private boolean validateCvPairs(List<Pair<Control, Validator>> snapshot) {
         lastUsedWindow = null;
 
-        List<Pair<Control, Validator>> cvList = new ArrayList<>(this.cvList);
-        for( Pair<Control, Validator> pair : cvList )
+        for (Pair<Control, Validator> pair : snapshot)
         {
             Control   control   = pair.getKey();
             Validator validator = pair.getValue();
@@ -723,7 +744,8 @@ public class ValidMan implements Serializable {
 //              errorResult = validator.validate( Controls.getValue( control ) );
 //          }
             if ( errorResult != null ) {
-                decorator.markControlOnError( control, errorResult );
+                if (LovValidator.isStaleValidation(errorResult)) clearSuccessEvent();
+                else decorator.markControlOnError(control, errorResult);
                 return false;
             }
         }
@@ -818,6 +840,12 @@ public class ValidMan implements Serializable {
             //logger.trace("Validation is not ok for {}", control);
 
             // Возвращаем фокус
+            if (LovValidator.isStaleValidation(result[0])) {
+                clearSuccessEvent();
+                reportValidationFailure();
+                return;
+            }
+
             doNotValidate = true;
             control.requestFocus();
             doNotValidate = false;
@@ -832,12 +860,11 @@ public class ValidMan implements Serializable {
 
     private <T> boolean validateControlInternal( Control control, Validator.Result[] result ) {
         Result validResult = null;
-        T value = (T)Controls.getValue( control );
-
-        List<Pair<Control, Validator>> cvList = new ArrayList<>(this.cvList);
+        List<Pair<Control, Validator>> snapshot = new ArrayList<>(cvList);
+        T value = (T)Controls.getValue(control);
         String checkPattern = (String)control.getProperties()
                 .getOrDefault(ValidMan.CONTROL_CHECK_PATTERN, null);
-        for( Pair<Control, Validator> p : cvList ) {
+        for (Pair<Control, Validator> p : snapshot) {
 
             if( p.getKey().equals(control) ) {
 
@@ -862,6 +889,10 @@ public class ValidMan implements Serializable {
                     }
                 }
             }
+        }
+        if (!choiceDialogShown && hasNewLovValidator(snapshot, control)) {
+            result[0] = LovValidator.staleValidation();
+            return false;
         }
         return true;
     }
