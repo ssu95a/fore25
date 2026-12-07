@@ -384,12 +384,22 @@ public class JInvTextField extends TextField implements ITextFieldBase, IStateCo
         }
 
         setLovProvider(lovObj);
+        if (getLOV() != lovObj || lovValueListener == null) {
+            return;
+        }
 
-        //Иной раз в специфическом лове требуются знания о контроле к которому оный привязан
-        ((ILov) lovObj).onSetLov(this);
+        long revision = lovAttachmentRevision();
+        if (lovValueListener.provider == lovObj) {
+            setValidateFromLOV(validateFromLOV);
+            if (canBeLovValidated()) syncLovValidation(getController().getValidMan());
+            return;
+        }
 
+        lovObj.onSetLov(this);
+        if (getLOV() != lovObj || revision != lovAttachmentRevision()) {
+            return;
+        }
         setValidateFromLOV(validateFromLOV);
-
         lovValueListener.attach(lovObj);
 
         if (S.isNullOrEmpty(lovObj.getTitle()) && getLabel() != null) {
@@ -417,15 +427,17 @@ public class JInvTextField extends TextField implements ITextFieldBase, IStateCo
 
         // Привязываем валидатор, если он не привязан
         if (canBeLovValidated()) {
-            ValidMan validMan = getController().getValidMan();
-            Validator validator = validMan.getValidators(this)
-                    .stream()
-                    .filter(t -> t instanceof LovValidator)
-                    .findFirst()
-                    .orElse(null);
-            if (validator == null) {
-                validMan.bindValidators2Control(this, new LovValidator(this));
-            }
+            syncLovValidation(getController().getValidMan());
+        }
+    }
+
+    /** Binder and the field both use the same provider-owned validator. */
+    public final void syncLovValidation(ValidMan manager) {
+        AbstractLovBase current = getLOV();
+        if (current != null) {
+            ensureLovValueListener();
+            lovValueListener.attach(current);
+            lovValueListener.syncValidation(manager);
         }
     }
 
@@ -438,21 +450,19 @@ public class JInvTextField extends TextField implements ITextFieldBase, IStateCo
     }
 
     private void setLovProvider(AbstractLovBase provider) {
-        if (!lov.isBound()) {
-            if (lovValueListener == null && provider != null) {
-                lovValueListener = new LovValueListener();
-            }
-            if (lovValueListener != null) {
-                if (lovValueListener.provider != provider) {
-                    lovValueListener.detach();
-                }
-                // Обновляем поколение до уведомления слушателей свойства.
-                if (lov.get() != provider) {
-                    lovValueListener.revision++;
-                }
-            }
+        if (!lov.isBound() && provider != null) {
+            ensureLovValueListener();
         }
         lov.set(provider);
+    }
+
+    private void ensureLovValueListener() {
+        if (lovValueListener == null) {
+            lovValueListener = new LovValueListener();
+            lov.addListener(lovValueListener);
+            validateFromLOV.addListener(lovValueListener);
+            sceneProperty().addListener(lovValueListener);
+        }
     }
 
     /**
@@ -534,6 +544,8 @@ public class JInvTextField extends TextField implements ITextFieldBase, IStateCo
     private final class LovValueListener implements InvalidationListener {
         private AbstractLovBase provider;
         private long revision;
+        private ValidMan validationOwner;
+        private Runnable releaseValidation;
 
         private void attach(AbstractLovBase current) {
             if (provider != current && getLOV() == current) {
@@ -544,14 +556,56 @@ public class JInvTextField extends TextField implements ITextFieldBase, IStateCo
         }
 
         private void detach() {
-            if (provider != null) {
-                provider.valueProperty().removeListener(this);
-                provider = null;
+            AbstractLovBase previous = provider;
+            provider = null;
+            if (previous != null) {
+                previous.valueProperty().removeListener(this);
             }
+            clearValidation();
+        }
+
+        private void syncValidation(ValidMan manager) {
+            if (manager == null || provider == null || provider != getLOV() || !isValidateFromLOV()) {
+                clearValidation();
+                return;
+            }
+            if (validationOwner == manager) return;
+            clearValidation();
+            long expectedRevision = revision;
+            Runnable release = manager.registerLovValidator(JInvTextField.this,
+                    () -> revision == expectedRevision && provider == getLOV() && isValidateFromLOV());
+            if (release == null) return;
+            if (revision != expectedRevision || provider != getLOV() || !isValidateFromLOV()) {
+                release.run();
+                return;
+            }
+            validationOwner = manager;
+            releaseValidation = release;
+        }
+
+        private void clearValidation() {
+            Runnable release = releaseValidation;
+            validationOwner = null;
+            releaseValidation = null;
+            if (release != null) release.run();
         }
 
         @Override
         public void invalidated(Observable observable) {
+            if (observable == lov) {
+                AbstractLovBase current = getLOV();
+                revision++;
+                if (provider != current) detach();
+                return;
+            }
+            if (observable == validateFromLOV || observable == sceneProperty()) {
+                if (!isValidateFromLOV() || (observable == sceneProperty() && getScene() == null)) {
+                    clearValidation();
+                } else if (canBeLovValidated()) {
+                    syncValidation(getController().getValidMan());
+                }
+                return;
+            }
             if (provider != null && provider == getLOV() && observable == provider.valueProperty()) {
                 setTextValueFromLov();
             }

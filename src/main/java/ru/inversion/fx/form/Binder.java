@@ -28,7 +28,6 @@ import ru.inversion.fx.form.lov.AbstractLovBase;
 import ru.inversion.fx.form.lov.JInvEntityLov;
 import ru.inversion.fx.form.valid.*;
 import ru.inversion.fx.form.valid.validators.LengthValidator;
-import ru.inversion.fx.form.valid.validators.LovValidator;
 import ru.inversion.fx.form.valid.validators.PatternValidator;
 import ru.inversion.meta.IEntityProperty;
 import ru.inversion.tc.TaskContext;
@@ -716,12 +715,8 @@ public class Binder {
         }
         listValidators.addAll(getInternalValidatorsFromControl(control));
 
-        if (control instanceof JInvTextField) {
-
-            JInvTextField textField = (JInvTextField) control;
-            if (textField.isValidateFromLOV() && textField.getLOV() != null) {
-                listValidators.add(new LovValidator(textField));
-            }
+        if (control instanceof JInvTextField textField) {
+            textField.syncLovValidation(validMan);
         }
 
         IValidatableControl validatableControl = (IValidatableControl) control;

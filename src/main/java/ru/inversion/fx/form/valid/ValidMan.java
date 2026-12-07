@@ -224,6 +224,42 @@ public class ValidMan implements Serializable {
         }
     }
 
+    /** Registers a single field-owned LOV validator without replacing independent entries. */
+    public Runnable registerLovValidator(JInvTextField control, java.util.function.BooleanSupplier current) {
+        if (cvList.stream().anyMatch(entry -> entry.getKey() == control && entry.getValue() instanceof LovValidator)) {
+            return null;
+        }
+        var validator = new LovValidator(control) {
+            private boolean retired;
+
+            @Override
+            public Result validate(Object value) {
+                return !retired && current.getAsBoolean() ? super.validate(value) : null;
+            }
+
+            @Override
+            public Result validateOnOk(Object value) {
+                return !retired && current.getAsBoolean() ? super.validateOnOk(value) : null;
+            }
+        };
+        var registration = new Pair<Control, Validator>(control, validator);
+        Runnable release = () -> {
+            validator.retired = true;
+            cvList.removeIf(entry -> entry == registration);
+        };
+        try {
+            cvList.add(registration);
+            return release;
+        } catch (RuntimeException | Error failure) {
+            try {
+                release.run();
+            } catch (RuntimeException | Error cleanup) {
+                failure.addSuppressed(cleanup);
+            }
+            throw failure;
+        }
+    }
+
     /** Registers Binder-owned entries and returns a release for those exact entries. */
     public Runnable registerBinderValidators(Control control, List<Validator> validators) {
         List<Pair<Control, Validator>> registrations = new ArrayList<>(validators.size());
