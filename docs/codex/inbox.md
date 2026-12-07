@@ -80,3 +80,22 @@ Do not stop after acknowledging or summarizing.
 No additional confirmation is required within the approved scope.
 Continue until completion or a fatal blocker that prevents further safe authorized work.
 Publish actual execution results to outbox.
+
+
+## Decision LOV-005-PUBLISH — exact accepted candidate authorized (Architect 11)
+
+User explicitly approved production push of 5d692d04351c8ffd67d9d47988cc17f3800a77a5. LOV-005/005A source and LOV-005-FINAL reported runtime gates ACCEPTED in reviewed scope; final Reply af76b7eeed6fc215c4f8530b39c919afd932678f independently verified FF +1/-0, outbox append only, writer returned. Repository ssu95a/fore25, D:\Java\Projects\fore25, origin, migration/java25-correctness. Expected remote base cc8c5eccd5abdd5853a0db33bd7f4bf3e8bd5914; exact accepted local sole-parent chain cc8c5eccd5abdd5853a0db33bd7f4bf3e8bd5914 -> 993957cdd150f4fb85183f5f0b1a0db6fd52c2f0 -> 5d692d04351c8ffd67d9d47988cc17f3800a77a5. Final gate reported no source changes, clean local ahead two, 32 stock/11 choice, six actual modal groups, eleven focus preflights, veto/retry, F7 scripted actual route, ValidMan replay, GUI80/80, ACT-016 4/4, external WAIT natural 0/0, ABI accepted additions, 58 frozen and 171 dependency hashes matched, 2304 identical pre/post inputs. Original frozen LovBaseline intentional R02 RED remains recorded, companion accepted; original bytes retained. Native operator cases, real DB/DAO, untested external consumers and arbitrary swallowed listeners remain UNKNOWN. No independent architect JVM execution. Desktop release for final gate is exhausted; no shown reruns authorized or required.
+
+Before push verify clean tracked worktree, exact local branch HEAD, exact sole-parent chain, expected remote ref, accepted patch regeneration and evidence identity. Incremental against 993957cdd150f4fb85183f5f0b1a0db6fd52c2f0: 12,295 bytes SHA-256 28537792401aa41b09447da2079294c1ee92b40c191c73eddc9c9be33e8153a6. Cumulative against cc8c5eccd5abdd5853a0db33bd7f4bf3e8bd5914: 65,902 bytes SHA-256 b3c2a34fc238e2a46411877337837d1d9a6fe6f7596782cd44dd39f02ce044a4. Final before/after manifest SHA-256 4bd16eabb1c997341c678a2a143acbb2b5dd0c1c8bd12b97f615df98d55e046b. Preserve evidence under target/lov-005-final and prior directories. Capture pre-push remote refs. If any identity or remote-base mismatch, stop publication and report; do not reconcile automatically.
+
+Execute exactly:
+git push origin 5d692d04351c8ffd67d9d47988cc17f3800a77a5:refs/heads/migration/java25-correctness
+
+No force, merge, rebase, new production commit, cleanup or unrelated ref updates. No redundant tests on unchanged accepted candidate. Verify actual push exit, exact remote HEAD, local clean/aligned status, remote ancestry and other refs unchanged by production push. If ambiguous push result inspect remote before further action, no blind retry. Append compact Reply LOV-005-PUBLISH with actual command/result/exit, exact chain, regenerated patch hashes and pre/post ref verification, writer turn returned. Do not start LOV-006 or rotate mailbox. Architect will independently verify remote chain and close package after Reply.
+
+EXECUTE NOW.
+Start executing the approved task immediately.
+Do not stop after acknowledging or summarizing.
+No additional confirmation is required within the approved scope.
+Continue until completion or a fatal blocker that prevents further safe authorized work.
+Publish actual execution results to outbox.
