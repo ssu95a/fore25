@@ -225,6 +225,12 @@ public abstract class AbstractLovBase<T> implements ILov<T> {
         return true;
     }
 
+    void checkStartupValue(T candidate, java.util.function.BooleanSupplier admitted) {
+        if (admitted.getAsBoolean()) {
+            checkValue(candidate, true);
+        }
+    }
+
     boolean checkEqualCandidate(T candidate, BiPredicate<T, Boolean> check) {
         return false;
     }

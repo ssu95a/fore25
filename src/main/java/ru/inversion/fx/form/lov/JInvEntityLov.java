@@ -242,43 +242,70 @@ public class JInvEntityLov<P, T> extends AbstractEntityLovBase<P, T> {
      @throws ClassNotFoundException
      */
     public static AbstractLovBase generateLov( JInvTextField field, TaskContext tc, String title ) throws ClassNotFoundException {
-       AbstractLovBase lov = generateLov( field.getLovClassName(), tc, title );
-       
-       final ChangeListener<String> listener = new ChangeListener<String>() {
-
-            //Сработали разок – и хватит
-            boolean triggeredOnce = false;
-
-            @Override
-            public void changed( final ObservableValue<? extends String> v, final String o, final String n ) {
-                
-                //Если lov уже имеет значения, то меняем флаг и не меняем позицию курсора
-                if(S.isNotNullOrEmpty(o))
-                    triggeredOnce=true;
-                
-                if(!triggeredOnce)
-                {
-                    //Если при инициализации lov был пустой, то отрабатываем при первом вводе значения.
-                    if(S.isNotNullOrEmpty( field.getText() ) )
-                    {
-                        Platform.runLater(() -> {
-                                lov.checkValue( Controls.getValue(field), true );
-                                //Если при вводе значения в lov в нем есть такое значение,
-                                //то перекидываем позицию каретки в конец, чтобы пользователь мог писать дальше
-                                if( !S.isNullOrEmpty(field.getText()) )
-                                     field.positionCaret( field.getText().length() );
-                            }
-                        );
-                        triggeredOnce=true;
-                    }  
-                }
-
-                if( triggeredOnce )
-                    field.textProperty().removeListener(this);
-            }
-        };
-        field.textProperty().addListener(listener);
+        AbstractLovBase lov = generateLov(field.getLovClassName(), tc, title);
+        if (S.isNullOrEmpty(field.getText())) {
+            new GeneratedStartup(field, lov).install();
+        }
         return lov;
+    }
+
+    /** The startup listener lives only until the first input or the first attachment ends. */
+    private static final class GeneratedStartup implements ChangeListener<String> {
+        private final JInvTextField field;
+        private final AbstractLovBase<?> provider;
+        private final ChangeListener<AbstractLovBase> attachment = this::attachmentChanged;
+        private boolean retired;
+
+        GeneratedStartup(JInvTextField field, AbstractLovBase<?> provider) {
+            this.field = field;
+            this.provider = provider;
+        }
+
+        void install() {
+            field.lovProperty().addListener(attachment);
+            if (field.getLOV() == provider) {
+                field.textProperty().addListener(this);
+            }
+        }
+
+        private void attachmentChanged(ObservableValue<? extends AbstractLovBase> value,
+                AbstractLovBase before, AbstractLovBase after) {
+            if (after == provider && before == null && field.getLOV() == provider && !retired && S.isNullOrEmpty(field.getText())) {
+                field.textProperty().addListener(this);
+            } else {
+                retire();
+            }
+        }
+
+        @Override
+        public void changed(ObservableValue<? extends String> value, String before, String after) {
+            if (S.isNullOrEmpty(after)) {
+                return;
+            }
+            field.textProperty().removeListener(this);
+            Platform.runLater(() -> {
+                try {
+                    if (admitted()) {
+                        provider.checkStartupValue(Controls.getValue(field), this::admitted);
+                        if (admitted() && S.isNotNullOrEmpty(field.getText())) {
+                            field.positionCaret(field.getLength());
+                        }
+                    }
+                } finally {
+                    retire();
+                }
+            });
+        }
+
+        private boolean admitted() {
+            return !retired && field.getLOV() == provider && S.isNotNullOrEmpty(field.getText());
+        }
+
+        private void retire() {
+            retired = true;
+            field.textProperty().removeListener(this);
+            field.lovProperty().removeListener(attachment);
+        }
     }
 
     private static boolean canReplaceTitle( final String title, final JInvEntityLov lov ) {

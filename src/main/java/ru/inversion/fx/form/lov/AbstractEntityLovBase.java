@@ -41,7 +41,7 @@ import static ru.inversion.dataset.IDataSet.DataQueryModeEnum.SINGLE_ROW;
  * @param <P> - класс с записью отображаемой в Lov
  * @param <T> - Тип атрибута который будет возвращен при выборе
  */
-public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
+public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> implements AutoCloseable {
 
     /** */
     final private ObjectProperty<P> entityValue = new SimpleObjectProperty<>( this, "entityValue" );
@@ -87,6 +87,7 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
     protected SQLDataSet<P> valueDataSet;
 
     private ConfigDataSet configurator;
+    private boolean closed;
     private StockCheck stockCheck;
     private EntityPublication entityPublication;
 
@@ -161,6 +162,7 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
     }
 
     private void publishEntity(P row) {
+        if (closed) return;
         StockCheck check = stockCheck;
         boolean checking = check != null && check.checking;
         if (checking) {
@@ -191,8 +193,9 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
 
     /** */
     protected void init( ) {
-        if (!usesStockCheck()) {
-            configurator = new ConfigDataSet();
+        requireOpen();
+        if (configurator != null) {
+            legacyConfiguration(true);
         }
     }
 
@@ -287,6 +290,7 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
 
     /** */
     public final void setEntityValue(P ev) {
+        requireOpen();
         if (!usesStockCheck()) {
             entityValueProperty().set(ev);
             return;
@@ -396,7 +400,7 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
                     || !properties.equals(boundProperties == null ? List.of() : boundProperties)
                     || (!clearScalar && callback != valueCallback)
                     || getEntityValue() != expectedRow || !Objects.equals(getValue(), expectedValue)
-                    || interrupted || (check != null && check.interrupted)) {
+                    || closed || interrupted || (check != null && !check.stillAdmitted())) {
                 throw new InterruptedPublication();
             }
         }
@@ -565,16 +569,58 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
             }
             return stockCheck;
         }
-        if( configurator != null )
-        {
-            return configurator;
+        return (value, publish) -> !closed && legacyConfiguration(false).test(value, publish);
+    }
+
+    private ConfigDataSet legacyConfiguration(boolean refresh) {
+        if (configurator == null || refresh) {
+            CheckConfiguration<P> current = checkConfiguration();
+            if (configurator != null && current.matches(configurator.configuration)) return configurator;
+            try {
+                retireConfigurator();
+                requireOpen();
+                configurator = new ConfigDataSet(current);
+            } catch (Exception failure) {
+                throw new JInvLovException(failure);
+            }
         }
-        else
-        {
-            return new ConfigDataSet();
+        return configurator;
+    }
+
+    private void retireConfigurator() throws Exception {
+        ConfigDataSet previous = configurator;
+        configurator = null;
+        if (previous != null) {
+            previous.close();
         }
     }
 
+    private void requireOpen() {
+        if (closed) {
+            throw new IllegalStateException("LOV is retired");
+        }
+    }
+
+    @Override
+    public void close() throws Exception {
+        if (closed) {
+            return;
+        }
+        closed = true;
+        ctrl = null;
+        retireConfigurator();
+        if (stockCheck != null) {
+            stockCheck.invalidate();
+            if (!stockCheck.checking) {
+                stockCheck.releaseDataSet();
+            }
+        }
+    }
+
+    @Override
+    Boolean checkConcreteDefault(Object candidate, boolean publish, BiPredicate<T, Boolean> check) {
+        return closed ? Boolean.FALSE : null;
+    }
 
     public SQLDataSet<P> createDataSet(){
 
@@ -611,6 +657,18 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
     private boolean usesStockCheck() {
         // A subclass can supply its own factory, dataset and check predicate.
         return getClass() == JInvEntityLov.class;
+    }
+
+    @Override
+    void checkStartupValue(T candidate, java.util.function.BooleanSupplier admitted) {
+        if (!usesStockCheck() || !usesDefaultCheck(stockCheck)) {
+            super.checkStartupValue(candidate, admitted);
+            return;
+        }
+        if (admitted.getAsBoolean()) {
+            getCheck();
+            stockCheck.execute(candidate, true, false, admitted);
+        }
     }
 
     private boolean usesStockPredicate(BiPredicate<T, Boolean> check) {
@@ -676,6 +734,7 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
         private boolean publicationStarted;
         private boolean publicationComplete;
         private boolean clearing;
+        private java.util.function.BooleanSupplier admitted;
 
         private StockCheck() {
             valueProperty().addListener(observable -> {
@@ -702,6 +761,14 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
         }
 
         private boolean execute(T candidate, Boolean publish, boolean refresh) {
+            return execute(candidate, publish, refresh, null);
+        }
+
+        private boolean execute(T candidate, Boolean publish, boolean refresh,
+                java.util.function.BooleanSupplier admission) {
+            if (closed) {
+                return false;
+            }
             if (entityPublication != null) {
                 entityPublication.interrupted = true;
                 invalidate();
@@ -715,6 +782,7 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
                 return false;
             }
             checking = true;
+            admitted = admission;
             interrupted = false;
             publicationStarted = false;
             publicationComplete = false;
@@ -727,7 +795,7 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
                 if (!current.matches(configuration) || valueDataSet != ownedDataSet) {
                     replaceDataSet(current);
                 }
-                if (interrupted) {
+                if (!stillAdmitted()) {
                     return false;
                 }
                 if (!refresh && checkedValue != null && checkedValue.equals(candidate)) {
@@ -764,16 +832,28 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
                 throw new JInvLovException(failure);
             } finally {
                 clearing = false;
+                admitted = null;
                 checking = false;
+                if (closed && ownedDataSet != null) {
+                    try {
+                        releaseDataSet();
+                    } catch (Exception failure) {
+                        throw new JInvLovException(failure);
+                    }
+                }
             }
         }
 
+        private boolean stillAdmitted() {
+            return !closed && !interrupted && (admitted == null || admitted.getAsBoolean());
+        }
+
         private boolean isCurrent(CheckConfiguration<P> current) {
-            if (interrupted || valueDataSet != ownedDataSet) {
+            if (!stillAdmitted() || valueDataSet != ownedDataSet) {
                 return false;
             }
             // Reading configuration can call a user-supplied TaskContext.
-            return current.matches(checkConfiguration()) && !interrupted && valueDataSet == ownedDataSet;
+            return current.matches(checkConfiguration()) && stillAdmitted() && valueDataSet == ownedDataSet;
         }
 
         private boolean clear(boolean refresh) {
@@ -846,67 +926,84 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
         }
     }
 
-    private class ConfigDataSet implements BiPredicate<T, Boolean>, ChangeListener<String>, AutoCloseable {
+    private final class ConfigDataSet implements ChangeListener<String>, AutoCloseable {
+        private CheckConfiguration<P> configuration;
+        private final SQLDataSet<P> owned;
+        private boolean reading;
+        private boolean retired;
 
-        public ConfigDataSet() {
-            init();
-        }
-
-        private void init()
-        {
-            valueDataSet = createDataSet();
-            valueDataSet.setDataQueryModeEnum( SINGLE_ROW );
-
-            String strSQL = valueDataSet.getSQL( );
-
-            if( strSQL == null || !strSQL.contains(":lov_parameter") )
-            {
-                String columnAsParameter = getColumnAsParameter();
-
-                if( !S.isNullOrEmpty(columnAsParameter) )
-                    valueDataSet.setFilter( columnAsParameter + " = :lov_parameter", true, true );
+        ConfigDataSet(CheckConfiguration<P> configuration) throws Exception {
+            this.configuration = configuration;
+            owned = createDataSet();
+            try {
+                owned.setDataQueryModeEnum(SINGLE_ROW);
+                String sql = owned.getSQL();
+                if (sql == null || !sql.contains(":lov_parameter")) {
+                    String column = getColumnAsParameter();
+                    if (!S.isNullOrEmpty(column)) {
+                        owned.setFilter(column + " = :lov_parameter", true, true);
+                    }
+                }
+            } catch (RuntimeException | Error failure) {
+                try {
+                    owned.close();
+                } catch (Exception cleanup) {
+                    failure.addSuppressed(cleanup);
+                }
+                throw failure;
             }
-
+            valueDataSet = owned;
             wherePredicate.addListener(this);
         }
 
         @Override
         public void changed(ObservableValue<? extends String> observable, String oldValue, String newValue) {
-            valueDataSet.setWherePredicat(newValue);
+            if (!retired) {
+                owned.setWherePredicat(newValue);
+            }
         }
 
-        @Override
-        public boolean test( T lovParameter, Boolean doSetValue )
-        {
+        boolean test(T candidate, boolean publish) {
+            if (retired || reading) {
+                return false;
+            }
+            reading = true;
             try {
-
-                if( lovParameter == null )
-                {
-                    if( doSetValue )
-                        setEntityValue( null );
-
-                    return true;
+                if (candidate == null) {
+                    if (publish) setEntityValue(null);
+                    return !retired;
                 }
-
-                valueDataSet.setParameter( "lov_parameter", lovParameter );
-                valueDataSet.executeQuery( );
-
-                if( valueDataSet.isEmpty() )
-                    return Boolean.FALSE;
-
-                if( doSetValue )
-                    setEntityValue( valueDataSet.getRow(0) );
-
-                return Boolean.TRUE;
-            }
-            catch( Throwable th ) {
-                throw new JInvLovException(th);
+                owned.setParameter("lov_parameter", candidate);
+                if (retired) return false;
+                owned.executeQuery();
+                if (retired || owned.isEmpty()) return false;
+                if (publish) setEntityValue(owned.getRow(0));
+                return !retired;
+            } catch (Exception failure) {
+                throw new JInvLovException(failure);
+            } finally {
+                reading = false;
+                if (retired) {
+                    try {
+                        owned.close();
+                    } catch (Exception failure) {
+                        throw new JInvLovException(failure);
+                    }
+                }
             }
         }
+
         @Override
         public void close() throws Exception {
-            valueDataSet.close();
+            if (retired) return;
+            retired = true;
+            wherePredicate.removeListener(this);
+            if (valueDataSet == owned) {
+                valueDataSet = null;
+            }
+            if (!reading) {
+                owned.close();
+            }
         }
     }
-
 }
