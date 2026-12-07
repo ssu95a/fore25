@@ -170,6 +170,11 @@ public final class LovStockCheckSmoke {
             scalarAdmission(context, jdbc, mode);
             return;
         }
+        if (mode.equals("prepared-check")) {
+            preparedCheck(context, jdbc);
+            return;
+        }
+
         if (mode.equals("scalar-dispatch")) {
             scalarDispatch(context, jdbc);
             return;
@@ -624,8 +629,16 @@ public final class LovStockCheckSmoke {
         require(!(boolean) onOK.invoke(controller) && "before".equals(target.get()),
                 "ordinary scalar OK without a row is vetoed");
         rows.selected = new Object[]{null, "selected"};
-        require((boolean) onOK.invoke(controller) && data.getResult() == null && "selected".equals(target.get()),
-                "a real row with a null return is accepted");
+        require((boolean) onOK.invoke(controller) && data.getResult() == null && "before".equals(target.get()),
+                "a real row with a null return is staged without dependent writes");
+        var terminal = JInvLOV.class.getDeclaredMethod("completeChoice", FormReturnEnum.class,
+                PLovParam.class, BiConsumer.class);
+        terminal.setAccessible(true);
+        var outcomes = new ArrayList<Boolean>();
+        BiConsumer<Boolean, ILov<Object>> callback = (accepted, source) -> outcomes.add(accepted);
+        terminal.invoke(provider, FormReturnEnum.RET_OK, data, callback);
+        require(provider.getValue() == null && "selected".equals(target.get()) && outcomes.equals(List.of(true)),
+                "accepted completion publishes the selected row even with a null return");
         System.out.println("LOV-004 SCALAR ROW PASS");
     }
 
@@ -767,11 +780,12 @@ public final class LovStockCheckSmoke {
                 lov.setValueCallback(replacement);
                 return row.getId();
             });
-            require(!lov.checkValue("K", true) && jdbc.binds.size() == 2 && lov.getEntityValue() != previous
-                    && "fresh".equals(target.get()) && lov.getValueCallback() == replacement,
-                    "genuine callback replacement rejects stale success");
-            require(lov.checkValue("K", true) && jdbc.binds.size() == 3,
-                    "next check queries with the replacement");
+            require(!lov.checkValue("K", true) && jdbc.binds.size() == 2 && lov.getEntityValue() == previous
+                    && "first".equals(target.get()) && lov.getValueCallback() == replacement,
+                    "genuine callback replacement rejects stale success before writes");
+            require(lov.checkValue("K", true) && jdbc.binds.size() == 3 && lov.getEntityValue() != previous
+                    && "fresh".equals(target.get()),
+                    "next check queries and publishes with the replacement");
             System.out.println("LOV-003B CALLBACK PASS " + mode);
             return;
         }
@@ -935,6 +949,36 @@ public final class LovStockCheckSmoke {
         }
     }
 
+    private static void preparedCheck(TaskContext context, Jdbc jdbc) {
+        var lov = new JInvEntityLov<Row, String>(Row.class, "ID", Row::getId);
+        lov.setTaskContext(context);
+        var target = new SimpleStringProperty("untouched");
+        int[] calls = {0};
+        boolean[] reject = {false};
+        lov.bindProperty(target, row -> {
+            calls[0]++;
+            if (reject[0]) throw new IllegalArgumentException("projection");
+            return row.getTitle();
+        });
+        require(lov.checkValue("K", false) && jdbc.binds.size() == 1 && calls[0] == 0
+                && lov.getEntityValue() == null && "untouched".equals(target.get()),
+                "existence only does not project returns");
+        require(lov.checkValue("K", true) && jdbc.binds.size() == 2 && calls[0] == 1
+                && "first".equals(target.get()), "publishing check prepares once");
+        require(lov.checkValue("K", true) && jdbc.binds.size() == 2 && calls[0] == 1, "initial proof reused");
+        var prior = lov.getEntityValue();
+        reject[0] = true;
+        jdbc.title = "fresh";
+        expectSetterFailure(lov, "K");
+        require(jdbc.binds.size() == 3 && calls[0] == 2 && lov.getEntityValue() == prior
+                && "first".equals(target.get()), "explicit same-key preparation failure preserves row and target");
+        reject[0] = false;
+        require(lov.checkValue("K", true) && jdbc.binds.size() == 4 && calls[0] == 3
+                && "fresh".equals(target.get()) && lov.getEntityValue() != prior, "failed preparation clears proof");
+        System.out.printf("LOV-005 PREPARED CHECK PASS queries=%d callbacks=%d prepares=%d closes=%d%n",
+                jdbc.binds.size(), calls[0], jdbc.prepares, jdbc.closes);
+    }
+
     private static void publication(JInvEntityLov<Row, String> lov, Jdbc jdbc, String mode) {
         require(lov.checkValue("K"), "initial row published");
         var first = lov.getEntityValue();
@@ -966,16 +1010,27 @@ public final class LovStockCheckSmoke {
                 }
                 default -> throw new AssertionError(mode);
             }
-            boolean accepted = lov.checkValue("K");
-            require(jdbc.binds.size() == 2 && lov.getEntityValue() != first
-                    && "fresh".equals(lov.getEntityValue().getTitle()), "same key loads a different row");
+            boolean accepted = false;
+            boolean reportedFailure = false;
+            try {
+                accepted = lov.checkValue("K");
+            } catch (JInvLovException failure) {
+                if (!mode.equals("publication-failure")) throw failure;
+                reportedFailure = true;
+            }
+            require(jdbc.binds.size() == 2, "same key makes one additional lookup");
             if (mode.equals("publication-success")) {
+                require(lov.getEntityValue() != first && "fresh".equals(lov.getEntityValue().getTitle()),
+                        "same key loads a different row");
                 require(accepted && lov.checkValue("K") && jdbc.binds.size() == 3,
                         "successful non-cacheable publication stays successful");
             } else {
                 if (mode.equals("publication-nested")) require(nested.equals(List.of(false)), "nested rejected once");
-                if (mode.equals("publication-failure")) require(errors.size() == 1, "FX reports incomplete internal publication");
-                require(!accepted, "interrupted or incomplete publication must report false: " + mode);
+                if (mode.equals("publication-failure")) {
+                    require(reportedFailure && errors.isEmpty(), "known bound write fails outside the FX listener");
+                }
+                require(!accepted && lov.getEntityValue() == first && "K".equals(lov.getValue()),
+                        "interrupted or invalid preparation keeps the prior row and key: " + mode);
             }
             System.out.println("LOV-003A PUBLICATION PASS " + mode);
         } finally {

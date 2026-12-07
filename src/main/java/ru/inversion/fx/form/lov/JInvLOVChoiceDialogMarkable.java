@@ -75,6 +75,21 @@ public class JInvLOVChoiceDialogMarkable<T extends OARow & IMarkable> extends Vi
         super.initDialog(dataSet, true);
     }
 
+    @Override
+    protected boolean onOK() {
+        if (getClass() != JInvLOVChoiceDialogMarkable.class || !paramObject.stagesReturn()) {
+            return super.onOK();
+        }
+        OARow row = dataSet.isEmpty() ? null : dataSet.getCurrentRow();
+        Object[] admitted = row == null ? null : row.getData().clone();
+        Long marker = getMarkerId();
+        paramObject.prepareChoice(admitted == null || admitted.length == 0 ? null : admitted, marker, Long.class,
+                () -> getDataObject() == paramObject && (dataSet.isEmpty() ? null : dataSet.getCurrentRow()) == row
+                        && (row == null || java.util.Arrays.equals(admitted, row.getData()))
+                        && Objects.equals(marker, getMarkerId()));
+        return true;
+    }
+
     /**
      * Returns the currently selected item in the dialog.
      */

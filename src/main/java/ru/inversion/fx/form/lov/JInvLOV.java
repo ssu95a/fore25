@@ -101,7 +101,7 @@ public class JInvLOV extends AbstractLovBase<Object> implements AutoCloseable {
 			if( isSkipFilterString ())
 				filterString = "%";
 
-			final PLovParam lovParam = new PLovParam(this, filterString);
+			final PLovParam lovParam = new PLovParam(this, filterString, getClass() == JInvLOV.class);
 
 			new FXFormLauncher<PLovParam>(getTaskContext(), vc, "ru/inversion/fx/form/lov/fxml/ViewLov.fxml")
 					.bundle(BaseApp.APP().getCommonResourceBundle())
@@ -136,18 +136,44 @@ public class JInvLOV extends AbstractLovBase<Object> implements AutoCloseable {
     private void completeChoice(AbstractBaseController.FormReturnEnum result, PLovParam data,
             BiConsumer<Boolean, ILov<Object>> callback) {
         if (result == AbstractBaseController.FormReturnEnum.RET_OK) {
-            setValue(TypeConverter.convert(data.getResult(), getColumnList().getFirst().getColumnClass()));
+            if (!data.publishPreparedChoice()) {
+                setValue(TypeConverter.convert(data.getResult(), getColumnList().getFirst().getColumnClass()));
+            }
             if (callback != null) {
                 callback.accept(true, this);
             }
         } else if (result == AbstractBaseController.FormReturnEnum.RET_CANCEL
-                && getClass() == JInvLOV.class && callback != null) {
-            callback.accept(false, this);
+                && getClass() == JInvLOV.class) {
+            data.setResult(null);
+            if (callback != null) {
+                callback.accept(false, this);
+            }
         }
     }
 
     private BiPredicate<Object, Boolean> defaultCheck;
     private boolean closed;
+
+    private boolean publishingChoice;
+    private boolean choiceInterrupted;
+
+    final void runChoiceOperation(Runnable operation) {
+        if (publishingChoice) {
+            choiceInterrupted = true;
+            throw new IllegalStateException("Reentrant LOV choice publication");
+        }
+        publishingChoice = true;
+        choiceInterrupted = false;
+        try {
+            operation.run();
+        } finally {
+            publishingChoice = false;
+        }
+    }
+
+    final boolean isChoiceInterrupted() {
+        return closed || choiceInterrupted;
+    }
 
     @Override
     protected BiPredicate<Object, Boolean> createDefaultCheck() {

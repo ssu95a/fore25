@@ -43,9 +43,16 @@ public class JInvLOVChoiceDialog extends ViewLovController<Object[], PLovParam> 
     protected boolean onOK() {
         if (getClass() == JInvLOVChoiceDialog.class && getLov().getClass() == JInvLOV.class) {
             Object[] row = dataSet.isEmpty() ? null : dataSet.getCurrentRow();
+            PLovParam data = getDataObject();
+            data.setResult(null);
             if (row == null || row.length == 0) {
                 return false;
             }
+            Object[] admitted = row.clone();
+            data.prepareChoice(admitted, admitted[0], getLov().getColumnList().getFirst().getColumnClass(),
+                    () -> getDataObject() == data && !dataSet.isEmpty() && dataSet.getCurrentRow() == row
+                            && java.util.Arrays.equals(admitted, row));
+            return true;
         }
         return super.onOK();
     }

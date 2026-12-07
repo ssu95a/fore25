@@ -115,39 +115,81 @@ public class Controls {
         if ( control == null ) {
             return;
         }
-        if ( control instanceof JInvRadioGroup ) {
-            ( (JInvRadioGroup) control ).valueProperty().set( TypeConverter.convertToString( value, null ) );
+        prepareValue(control, value, false).setter().run();
+    }
+
+    /**
+     * A converted LOV return with its original setter and, when exposed, the property it writes.
+     */
+    public record LovValueWrite(javafx.beans.property.Property<?> property, Runnable setter) {
+        public void requireWritable() {
+            if (property != null && property.isBound()) {
+                throw new IllegalStateException("LOV return target is bound: " + property.getName());
+            }
         }
-        else if ( control instanceof ICustomValueControl ) {
-            ( (ICustomValueControl) control ).setCustomValue( value );
-        } else if ( control instanceof Label ) {
-            ( (Label) control ).setText( U.nvl( value, S.EMPTY_STRING ).toString() );
-        } else if ( control instanceof JInvValueField ) {
-            ( (JInvValueField) control ).setValue( TypeConverter.convert( value, ( (JInvValueField) control ).getClassValue() ) );
-        } else if ( control instanceof TextInputControl ) {
-            ( (TextInputControl) control ).setText( TypeConverter.convert( value, String.class ) );
-        } else if ( control instanceof CheckBox ) {
-            if ( control instanceof JInvCheckBoxString ) {
-                ( (JInvCheckBoxString) control ).valueProperty()
-                        .set( TypeConverter.convert( value, String.class ) );
-            } else {
-                ( (CheckBox) control ).setSelected( U.nvl( TypeConverter.convert( value, Boolean.class ), Boolean.FALSE ) );
+    }
+
+    public static LovValueWrite prepareLovValue(Object control, Object value) {
+        LovValueWrite write = prepareValue(control, value, true);
+        write.requireWritable();
+        return write;
+    }
+
+    private static LovValueWrite prepareValue(Object control, Object value, boolean captureProperty) {
+        if (control instanceof JInvRadioGroup group) {
+            String converted = TypeConverter.convertToString(value, null);
+            return new LovValueWrite(captureProperty ? group.valueProperty() : null,
+                    () -> group.valueProperty().set(converted));
+        } else if (control instanceof ICustomValueControl custom) {
+            return new LovValueWrite(null, () -> custom.setCustomValue(value));
+        } else if (control instanceof Label label) {
+            String converted = U.nvl(value, S.EMPTY_STRING).toString();
+            return new LovValueWrite(captureProperty ? label.textProperty() : null, () -> label.setText(converted));
+        } else if (control instanceof JInvValueField field) {
+            Object converted = TypeConverter.convert(value, field.getClassValue());
+            return new LovValueWrite(captureProperty ? stockValueProperty(field) : null,
+                    () -> field.setValue(converted));
+        } else if (control instanceof TextInputControl text) {
+            String converted = TypeConverter.convert(value, String.class);
+            return new LovValueWrite(captureProperty ? text.textProperty() : null, () -> text.setText(converted));
+        } else if (control instanceof CheckBox checkBox) {
+            if (checkBox instanceof JInvCheckBoxString stringCheckBox) {
+                String converted = TypeConverter.convert(value, String.class);
+                return new LovValueWrite(captureProperty ? stringCheckBox.valueProperty() : null,
+                        () -> stringCheckBox.valueProperty().set(converted));
             }
-        } else if ( control instanceof DatePicker ) {
-            if ( control instanceof JInvCalendarTime ) {
-                ( (JInvCalendarTime) control ).setDateTimeValue( TypeConverter.convert( value, LocalDateTime.class ) );
-            } else {
-                ( (DatePicker) control ).setValue( TypeConverter.convert( value, LocalDate.class ) );
+            boolean converted = U.nvl(TypeConverter.convert(value, Boolean.class), Boolean.FALSE);
+            return new LovValueWrite(captureProperty ? checkBox.selectedProperty() : null,
+                    () -> checkBox.setSelected(converted));
+        } else if (control instanceof DatePicker picker) {
+            if (picker instanceof JInvCalendarTime calendar) {
+                LocalDateTime converted = TypeConverter.convert(value, LocalDateTime.class);
+                return new LovValueWrite(captureProperty && calendar.getClass() == JInvCalendarTime.class
+                        ? calendar.dateTimeValueProperty() : null,
+                        () -> calendar.setDateTimeValue(converted));
             }
-        } else if ( control instanceof JInvComboBox ) {
-            ( (JInvComboBox) control ).setSelectedValue( value );
-        } else if ( control instanceof ComboBox ) {
-            ( (ComboBox) control ).setValue( value );
+            LocalDate converted = TypeConverter.convert(value, LocalDate.class);
+            return new LovValueWrite(captureProperty ? picker.valueProperty() : null, () -> picker.setValue(converted));
+        } else if (control instanceof JInvComboBox comboBox) {
+            return new LovValueWrite(null, () -> comboBox.setSelectedValue(value));
+        } else if (control instanceof ComboBox comboBox) {
+            return new LovValueWrite(captureProperty ? comboBox.valueProperty() : null, () -> comboBox.setValue(value));
         } else if (value != null && control instanceof JInvChoiceBox choice) {
-            choice.setSelectedValue(value);
-        } else {
-            throw new RuntimeException( "Unsupported class control: " + control.getClass().getName() );
+            return new LovValueWrite(null, () -> choice.setSelectedValue(value));
         }
+        throw new RuntimeException("Unsupported class control: " + control.getClass().getName());
+    }
+
+    private static javafx.beans.property.Property<?> stockValueProperty(JInvValueField<?> field) {
+        // An external subclass can override setValue without writing valueProperty().
+        Class<?> type = field.getClass();
+        if (type == JInvNumberField.class || type == JInvIntegerField.class || type == JInvLongField.class
+                || type == JInvBigDecimalField.class || type == JInvMoneyField.class
+                || type == JInvTimeField.class || type == JInvTimeFieldNew.class
+                || type == JInvTextFieldFormatted.class || type == JInvCustomValueField.class) {
+            return field.valueProperty();
+        }
+        return null;
     }
 
     public static <T> T getValue( Node control ) {

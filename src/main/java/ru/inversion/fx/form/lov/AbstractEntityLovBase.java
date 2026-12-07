@@ -1,6 +1,7 @@
 package ru.inversion.fx.form.lov;
 
 import javafx.beans.property.ObjectProperty;
+import javafx.beans.property.Property;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.beans.property.StringProperty;
@@ -87,6 +88,7 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
 
     private ConfigDataSet configurator;
     private StockCheck stockCheck;
+    private EntityPublication entityPublication;
 
     private static final String QUERY_ALIAS_PROPERTY = "ru.inversion.dataset.query_alias";
 
@@ -114,7 +116,14 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
 
         if (usesStockCheck()) {
             // A new row may compare equal to the old one. Keep ordinary ChangeListener semantics.
-            entityValue.addListener(observable -> publishEntity(entityValue.get()));
+            entityValue.addListener(observable -> {
+                P row = entityValue.get();
+                if (entityPublication == null) {
+                    publishEntity(row);
+                } else if (!entityPublication.writingEntity || row != entityPublication.row) {
+                    entityPublication.interrupted = true;
+                }
+            });
         } else {
             entityValue.addListener((observable, oldValue, newValue) -> publishEntity(newValue));
         }
@@ -199,6 +208,7 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
             boundControls.removeIf( (p)-> p.getKey() == control );
 
         boundControls.add( new Pair<>(control, clbk) );
+        returnBindingsChanged();
     }
 
     /**
@@ -213,8 +223,10 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
     /**
      * @param control */
     public void unBindControl( Object control ) {
-        if( boundControls != null && control != null )
-            boundControls.removeIf( (p)-> p.getKey() == control );
+        if (boundControls != null && control != null
+                && boundControls.removeIf(p -> p.getKey() == control)) {
+            returnBindingsChanged();
+        }
     }
 
     /**
@@ -249,7 +261,9 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
 
         if( boundProperties != null )
         {
-            boundProperties.removeIf((p) -> p.getKey() == property);
+            if (boundProperties.removeIf(p -> p.getKey() == property)) {
+                returnBindingsChanged();
+            }
 
             if( boundProperties.isEmpty() )
                 boundProperties = null;
@@ -271,7 +285,134 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
     public ObjectProperty<P> entityValueProperty( ) { return entityValue; }
 
     /** */
-    public final void setEntityValue( P ev ) { entityValueProperty( ).set(ev); }
+    public final void setEntityValue(P ev) {
+        if (!usesStockCheck()) {
+            entityValueProperty().set(ev);
+            return;
+        }
+        publishStockEntity(ev, false);
+    }
+
+    private void publishStockEntity(P row, boolean clearScalar) {
+        if (entityPublication != null) {
+            entityPublication.interrupted = true;
+            throw new IllegalStateException("Reentrant LOV entity publication");
+        }
+        if (row == getEntityValue() && !clearScalar) {
+            return;
+        }
+        StockCheck check = stockCheck;
+        boolean checking = check != null && check.checking;
+        if (check != null) {
+            check.checkedValue = null;
+            if (checking) {
+                if (check.publicationStarted) {
+                    check.invalidate();
+                }
+                check.publicationStarted = true;
+            }
+        }
+        EntityPublication publication = new EntityPublication(row, checking ? check : null);
+        entityPublication = publication;
+        try {
+            publication.apply(clearScalar);
+            if (checking) {
+                check.publicationComplete = true;
+            }
+        } finally {
+            entityPublication = null;
+        }
+    }
+
+    private final class EntityPublication {
+        private final P row;
+        private final StockCheck check;
+        private CheckConfiguration<P> configuration;
+        private final List<Pair<Object, Callback<P, Object>>> controls =
+                boundControls == null ? List.of() : List.copyOf(boundControls);
+        private final List<Pair<WritableValue<?>, Callback<P, ?>>> properties =
+                boundProperties == null ? List.of() : List.copyOf(boundProperties);
+        private boolean writingEntity;
+        private boolean interrupted;
+
+        private EntityPublication(P row, StockCheck check) {
+            this.row = row;
+            this.check = check;
+        }
+
+        private void apply(boolean clearScalar) {
+            P previousRow = getEntityValue();
+            T previousValue = getValue();
+            configuration = checkConfiguration();
+            Callback<P, T> callback = clearScalar ? null : getValueCallback();
+            requireEntityWritable(previousRow, clearScalar || callback != null);
+            T projected = clearScalar ? null : callback == null ? previousValue : callback.call(row);
+            requireCurrent(previousRow, previousValue, callback, clearScalar);
+            int size = controls.size() + properties.size();
+            List<Controls.LovValueWrite> writes = size == 0 ? List.of() : new ArrayList<>(size);
+            for (var binding : controls) {
+                Object value = row == null ? null : binding.getValue().call(row);
+                writes.add(Controls.prepareLovValue(binding.getKey(), value));
+                requireCurrent(previousRow, previousValue, callback, clearScalar);
+            }
+            for (var binding : properties) {
+                Object value = row == null ? null : binding.getValue().call(row);
+                writes.add(prepareWritable(binding.getKey(), value));
+                requireCurrent(previousRow, previousValue, callback, clearScalar);
+            }
+            writes.forEach(Controls.LovValueWrite::requireWritable);
+            requireEntityWritable(previousRow, clearScalar || callback != null);
+            requireCurrent(previousRow, previousValue, callback, clearScalar);
+            if (previousRow != row) {
+                writingEntity = true;
+                try {
+                    entityValue.set(row);
+                } finally {
+                    writingEntity = false;
+                }
+                requireCurrent(row, previousValue, callback, clearScalar);
+            }
+            if (clearScalar || callback != null) {
+                valueProperty().set(projected);
+                requireCurrent(row, projected, callback, clearScalar);
+            }
+            for (Controls.LovValueWrite write : writes) {
+                write.requireWritable();
+                write.setter().run();
+                requireCurrent(row, projected, callback, clearScalar);
+            }
+        }
+
+        private void requireEntityWritable(P previousRow, boolean writesScalar) {
+            if ((previousRow != row && entityValue.isBound()) || (writesScalar && valueProperty().isBound())) {
+                throw new IllegalStateException("LOV entity or scalar property is bound");
+            }
+        }
+
+        private void requireCurrent(P expectedRow, T expectedValue, Callback<P, T> callback, boolean clearScalar) {
+            if (!configuration.matches(checkConfiguration())
+                    || !controls.equals(boundControls == null ? List.of() : boundControls)
+                    || !properties.equals(boundProperties == null ? List.of() : boundProperties)
+                    || (!clearScalar && callback != valueCallback)
+                    || getEntityValue() != expectedRow || !Objects.equals(getValue(), expectedValue)
+                    || interrupted || (check != null && check.interrupted)) {
+                throw new InterruptedPublication();
+            }
+        }
+    }
+
+    private static final class InterruptedPublication extends IllegalStateException {
+        private InterruptedPublication() {
+            super("LOV entity publication was interrupted");
+        }
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static Controls.LovValueWrite prepareWritable(WritableValue target, Object value) {
+        Property<?> property = target instanceof Property<?> p ? p : null;
+        return new Controls.LovValueWrite(property, () -> target.setValue(value));
+    }
+
     public final P getEntityValue( ) { return entityValueProperty( ).get( ); }
 
     /** */
@@ -460,6 +601,12 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
     }
 
 
+    private void returnBindingsChanged() {
+        if (usesStockCheck()) {
+            resetDefaultCheckResult();
+        }
+    }
+
     private boolean usesStockCheck() {
         // A subclass can supply its own factory, dataset and check predicate.
         return getClass() == JInvEntityLov.class;
@@ -489,6 +636,9 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
 
     @Override
     void resetDefaultCheckResult() {
+        if (entityPublication != null) {
+            entityPublication.interrupted = true;
+        }
         if (stockCheck != null) {
             stockCheck.invalidate();
         }
@@ -551,6 +701,11 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
         }
 
         private boolean execute(T candidate, Boolean publish, boolean refresh) {
+            if (entityPublication != null) {
+                entityPublication.interrupted = true;
+                invalidate();
+                return false;
+            }
             if (checking) {
                 invalidate();
                 return false;
@@ -594,6 +749,9 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
                     }
                 }
                 return true;
+            } catch (InterruptedPublication failure) {
+                invalidate();
+                return false;
             } catch (Throwable failure) {
                 try {
                     releaseDataSet();
@@ -621,9 +779,9 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> {
             checkedValue = null;
             clearing = refresh;
             if (getEntityValue() != null) {
-                setEntityValue(null);
+                publishStockEntity(null, refresh);
             } else if (refresh && getValue() != null) {
-                publishEntity(null);
+                publishStockEntity(null, true);
             } else {
                 return true;
             }
