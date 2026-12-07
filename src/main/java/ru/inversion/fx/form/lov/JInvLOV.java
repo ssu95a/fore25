@@ -93,6 +93,21 @@ public class JInvLOV extends AbstractLovBase<Object> implements AutoCloseable {
 
     @Override
     public void showChoiceList(ViewContext vc, String filterString, BiConsumer<Boolean,ILov<Object>> clb) {
+        launchChoice(vc, filterString, clb, null);
+    }
+
+    @Override
+    public void showAttachedChoice(ViewContext vc, String filterString, BiConsumer<Boolean, ILov<Object>> clb,
+            java.util.function.BooleanSupplier admission) {
+        if (getClass() == JInvLOV.class) {
+            launchChoice(vc, filterString, clb, admission);
+        } else {
+            super.showAttachedChoice(vc, filterString, clb, admission);
+        }
+    }
+
+    private void launchChoice(ViewContext vc, String filterString, BiConsumer<Boolean, ILov<Object>> clb,
+            java.util.function.BooleanSupplier admission) {
         try {
             if (getColumnList().isEmpty()) {
                 throw new IllegalStateException(fore.getString("NE_OPREDELENY_STOLBCY_DLYA_LOV"));
@@ -101,7 +116,7 @@ public class JInvLOV extends AbstractLovBase<Object> implements AutoCloseable {
 			if( isSkipFilterString ())
 				filterString = "%";
 
-			final PLovParam lovParam = new PLovParam(this, filterString, getClass() == JInvLOV.class);
+			final PLovParam lovParam = new PLovParam(this, filterString, getClass() == JInvLOV.class, admission);
 
 			new FXFormLauncher<PLovParam>(getTaskContext(), vc, "ru/inversion/fx/form/lov/fxml/ViewLov.fxml")
 					.bundle(BaseApp.APP().getCommonResourceBundle())
@@ -135,15 +150,22 @@ public class JInvLOV extends AbstractLovBase<Object> implements AutoCloseable {
 
     private void completeChoice(AbstractBaseController.FormReturnEnum result, PLovParam data,
             BiConsumer<Boolean, ILov<Object>> callback) {
+        completeChoiceReturn(result, data, callback, getClass() == JInvLOV.class, null);
+    }
+
+    protected final void completeChoiceReturn(AbstractBaseController.FormReturnEnum result, PLovParam data,
+            BiConsumer<Boolean, ILov<Object>> callback, boolean reportsCancel, Class<?> legacyType) {
         if (result == AbstractBaseController.FormReturnEnum.RET_OK) {
-            if (!data.publishPreparedChoice()) {
-                setValue(TypeConverter.convert(data.getResult(), getColumnList().getFirst().getColumnClass()));
+            if (closed || !data.admitsReturn()) {
+                data.setResult(null);
+            } else if (!data.publishPreparedChoice()) {
+                Class<?> type = legacyType == null ? getColumnList().getFirst().getColumnClass() : legacyType;
+                setValue(TypeConverter.convert(data.getResult(), type));
             }
             if (callback != null) {
-                callback.accept(true, this);
+                callback.accept(!closed && data.admitsReturn(), this);
             }
-        } else if (result == AbstractBaseController.FormReturnEnum.RET_CANCEL
-                && getClass() == JInvLOV.class) {
+        } else if (reportsCancel && result == AbstractBaseController.FormReturnEnum.RET_CANCEL) {
             data.setResult(null);
             if (callback != null) {
                 callback.accept(false, this);

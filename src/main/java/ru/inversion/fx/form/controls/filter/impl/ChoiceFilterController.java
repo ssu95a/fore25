@@ -937,12 +937,18 @@ public class ChoiceFilterController extends JInvFXFormController<PFrmFilter> {
 
         @Override
         public void showChoiceList(ViewContext vc, String filterString, BiConsumer<Boolean, ILov<Object>> clb) {
+            showAttachedChoice(vc, filterString, clb, null);
+        }
+
+        @Override
+        public void showAttachedChoice(ViewContext vc, String filterString, BiConsumer<Boolean, ILov<Object>> clb,
+                java.util.function.BooleanSupplier admission) {
             try {
                 if (getColumnList().isEmpty()) {
                     throw new IllegalStateException(fore.getString("NE_OPREDELENY_STOLBCY_DLYA_LOV"));
                 }
 
-                final PLovMarkableParam<? extends OARow> markableParam = new PLovMarkableParam<>(rowClass, this, filterString, true);
+                final PLovMarkableParam<? extends OARow> markableParam = new PLovMarkableParam<>(rowClass, this, filterString, admission);
 
                 new FXFormLauncher<PLovMarkableParam>(getTaskContext(), vc, "ru/inversion/fx/form/lov/fxml/ViewMarkableLov.fxml")
                         .bundle(BaseApp.APP().getCommonResourceBundle())
@@ -959,19 +965,7 @@ public class ChoiceFilterController extends JInvFXFormController<PFrmFilter> {
 
         private void completeChoice(FormReturnEnum result, PLovMarkableParam<?> data,
                 BiConsumer<Boolean, ILov<Object>> callback) {
-            if (result == FormReturnEnum.RET_OK) {
-                if (!data.publishPreparedReturn()) {
-                    setValue(TypeConverter.convert(data.getResult(), Long.class));
-                }
-                if (callback != null) {
-                    callback.accept(true, this);
-                }
-            } else if (result == FormReturnEnum.RET_CANCEL) {
-                data.setResult(null);
-                if (callback != null) {
-                    callback.accept(false, this);
-                }
-            }
+            completeChoiceReturn(result, data, callback, true, Long.class);
         }
 
         public Long getMarkerId() {

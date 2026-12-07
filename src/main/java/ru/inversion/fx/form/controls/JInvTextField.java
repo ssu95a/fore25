@@ -744,7 +744,8 @@ public class JInvTextField extends TextField implements ITextFieldBase, IStateCo
                         clb.accept(current ? accepted : Boolean.FALSE, source);
                     }
                 };
-                provider.showChoiceList(ViewContext.of(getScene().getWindow()), getTextForLov(), completion);
+                provider.showAttachedChoice(ViewContext.of(getScene().getWindow()), getTextForLov(), completion,
+                        () -> getLOV() == provider && lovAttachmentRevision() == revision);
             }
         } catch (Throwable th) {
             JInvErrorService.handleException(ViewContext.of(getScene().getWindow()), th);

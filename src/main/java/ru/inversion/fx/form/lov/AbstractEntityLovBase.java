@@ -298,7 +298,22 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> impl
         publishStockEntity(ev, false);
     }
 
+    final boolean publishAttachedEntity(P row, java.util.function.BooleanSupplier admission) {
+        if (closed || !admission.getAsBoolean()) return false;
+        try {
+            publishStockEntity(row, false, admission);
+            return !closed && admission.getAsBoolean();
+        } catch (InterruptedPublication failure) {
+            if (closed || !admission.getAsBoolean()) return false;
+            throw failure;
+        }
+    }
+
     private void publishStockEntity(P row, boolean clearScalar) {
+        publishStockEntity(row, clearScalar, null);
+    }
+
+    private void publishStockEntity(P row, boolean clearScalar, java.util.function.BooleanSupplier admission) {
         if (entityPublication != null) {
             entityPublication.interrupted = true;
             throw new IllegalStateException("Reentrant LOV entity publication");
@@ -317,7 +332,7 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> impl
                 check.publicationStarted = true;
             }
         }
-        EntityPublication publication = new EntityPublication(row, checking ? check : null);
+        EntityPublication publication = new EntityPublication(row, checking ? check : null, admission);
         entityPublication = publication;
         try {
             publication.apply(clearScalar);
@@ -332,6 +347,7 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> impl
     private final class EntityPublication {
         private final P row;
         private final StockCheck check;
+        private final java.util.function.BooleanSupplier admission;
         private CheckConfiguration<P> configuration;
         private final List<Pair<Object, Callback<P, Object>>> controls =
                 boundControls == null ? List.of() : List.copyOf(boundControls);
@@ -340,7 +356,8 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> impl
         private boolean writingEntity;
         private boolean interrupted;
 
-        private EntityPublication(P row, StockCheck check) {
+        private EntityPublication(P row, StockCheck check, java.util.function.BooleanSupplier admission) {
+            this.admission = admission;
             this.row = row;
             this.check = check;
         }
@@ -400,7 +417,8 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> impl
                     || !properties.equals(boundProperties == null ? List.of() : boundProperties)
                     || (!clearScalar && callback != valueCallback)
                     || getEntityValue() != expectedRow || !Objects.equals(getValue(), expectedValue)
-                    || closed || interrupted || (check != null && !check.stillAdmitted())) {
+                    || closed || interrupted || (admission != null && !admission.getAsBoolean())
+                    || (check != null && !check.stillAdmitted())) {
                 throw new InterruptedPublication();
             }
         }

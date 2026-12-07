@@ -512,7 +512,7 @@ public class JInvTextArea extends TextArea implements ITextFieldBase, IBindableC
                     Bounds localToScreen = this.localToScreen(boundsInLocal);
                     provider.setPosition((int) localToScreen.getMinX(), (int) localToScreen.getMinY());
                 }
-                provider.showChoiceList( ViewContext.of(getScene().getWindow()), getText(), new BiConsumer<Boolean, ILov>() {
+                provider.showAttachedChoice( ViewContext.of(getScene().getWindow()), getText(), new BiConsumer<Boolean, ILov>() {
                     @Override
                     public void accept(Boolean t, ILov u) {
                         // Повторное подключение того же LOV не восстанавливает прежний выбор.
@@ -527,7 +527,8 @@ public class JInvTextArea extends TextArea implements ITextFieldBase, IBindableC
                         }
                     }
 
-                });
+                }, () -> getLOV() == provider && lovAttachment == attachment
+                        && (attachment == null || attachment.revision == revision));
             }
         } catch (Throwable th) {
             JInvErrorService.handleException(ViewContext.of(getScene().getWindow()), th);

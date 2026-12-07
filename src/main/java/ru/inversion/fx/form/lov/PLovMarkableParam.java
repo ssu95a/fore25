@@ -23,7 +23,10 @@ public class PLovMarkableParam<T> extends PLovParam {
         return stageReturn;
     }
 
-    public boolean publishPreparedReturn() {
-        return publishPreparedChoice();
+    public PLovMarkableParam(Class<T> rowClass, JInvLOV lov, String filter,
+            java.util.function.BooleanSupplier admission) {
+        super(lov, filter, true, admission);
+        this.rowClass = rowClass;
+        this.stageReturn = true;
     }
 }

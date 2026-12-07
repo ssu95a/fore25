@@ -117,6 +117,21 @@ public class JInvEntityLov<P, T> extends AbstractEntityLovBase<P, T> {
     @Override
     @SuppressWarnings("unchecked")
     public void showChoiceList(ViewContext vc, String filterString, BiConsumer<Boolean, ILov<T>> clb) {
+        launchChoice(vc, filterString, clb, null);
+    }
+
+    @Override
+    public void showAttachedChoice(ViewContext vc, String filter, BiConsumer<Boolean, ILov<T>> completion,
+            java.util.function.BooleanSupplier admission) {
+        if (getClass() == JInvEntityLov.class) {
+            launchChoice(vc, filter, completion, admission);
+        } else {
+            super.showAttachedChoice(vc, filter, completion, admission);
+        }
+    }
+
+    private void launchChoice(ViewContext vc, String filterString, BiConsumer<Boolean, ILov<T>> clb,
+            java.util.function.BooleanSupplier admission) {
         try {
 
             init( );
@@ -129,7 +144,7 @@ public class JInvEntityLov<P, T> extends AbstractEntityLovBase<P, T> {
             new FXFormLauncher (getTaskContext (), vc, ViewEntityLovController.class)
                 .dataObject (plov)
                 .dialogMode (AbstractBaseController.FormModeEnum.VM_CHOICE)
-                .callback ((ok, ctrl)-> choiceResult (AbstractBaseController.FormReturnEnum.RET_OK.equals (ok), plov.getChoiceValue (), clb))
+                .callback ((ok, ctrl)-> choiceResult (AbstractBaseController.FormReturnEnum.RET_OK.equals (ok), plov.getChoiceValue (), clb, admission))
                 .doModal ();
 
         } catch (Throwable th) {
@@ -140,11 +155,21 @@ public class JInvEntityLov<P, T> extends AbstractEntityLovBase<P, T> {
 
     private void choiceResult ( boolean ok, P val, BiConsumer<Boolean, ILov<T>> clb )
     {
-        if (ok)
-            setEntityValue (val);
+        choiceResult(ok, val, clb, null);
+    }
 
-        if (clb != null) {
-            clb.accept(ok, this);
+    private void choiceResult(boolean ok, P row, BiConsumer<Boolean, ILov<T>> completion,
+            java.util.function.BooleanSupplier admission) {
+        boolean accepted = ok;
+        if (ok) {
+            if (admission == null) {
+                setEntityValue(row);
+            } else {
+                accepted = publishAttachedEntity(row, admission);
+            }
+        }
+        if (completion != null) {
+            completion.accept(accepted, this);
         }
     }
 

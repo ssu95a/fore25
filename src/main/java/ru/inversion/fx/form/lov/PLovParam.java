@@ -15,6 +15,7 @@ public class PLovParam {
     private final JInvLOV lov;
 
     private final String filter;
+    private final BooleanSupplier admission;
 
     private Object result;
     private PreparedChoice prepared;
@@ -26,9 +27,18 @@ public class PLovParam {
     }
 
     PLovParam(JInvLOV lov, String filter, boolean requiresPreparedChoice) {
+        this(lov, filter, requiresPreparedChoice, null);
+    }
+
+    PLovParam(JInvLOV lov, String filter, boolean requiresPreparedChoice, BooleanSupplier admission) {
         this.lov = lov;
         this.filter = filter;
         this.requiresPreparedChoice = requiresPreparedChoice;
+        this.admission = admission;
+    }
+
+    boolean admitsReturn() {
+        return admission == null || admission.getAsBoolean();
     }
 
     public JInvLOV getLov() {
@@ -117,20 +127,25 @@ public class PLovParam {
         }
 
         void apply() {
+            if (!admitsReturn()) return;
             requireCurrent(initialValue);
             for (ReturnValue write : writes) {
                 requireWritable(write.target());
             }
             Object expectedValue = initialValue;
             for (ReturnValue write : writes) {
+                if (!admitsReturn()) return;
                 write.write();
+                if (!admitsReturn()) return;
                 if (write.target() == lov.valueProperty()) {
                     expectedValue = write.value();
                 }
                 requireCurrent(expectedValue);
             }
-            lov.setValue(value);
-            requireCurrent(value);
+            if (admitsReturn()) {
+                lov.setValue(value);
+                if (admitsReturn()) requireCurrent(value);
+            }
         }
 
         private void requireCurrent(Object expectedValue) {
