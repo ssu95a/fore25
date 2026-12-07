@@ -146,6 +146,17 @@ public abstract class AbstractLovBase<T> implements ILov<T> {
         }
     }
 
+    final void completeSingleChoice(T chosen, java.util.function.BiConsumer<Boolean, ILov<T>> completion,
+            java.util.function.BooleanSupplier admission) {
+        boolean accepted = chosen != null && (admission == null || admission.getAsBoolean());
+        if (accepted) {
+            setValue(chosen);
+        }
+        if (completion != null) {
+            completion.accept(accepted && (admission == null || admission.getAsBoolean()), this);
+        }
+    }
+
     boolean loadExplicitValue(T value, BiPredicate<T, Boolean> check) {
         return false;
     }

@@ -35,7 +35,7 @@ import ru.inversion.fx.form.lov.AbstractLovBase;
 import ru.inversion.fx.form.lov.ILov;
 import ru.inversion.fx.form.lov.JInvLOVButton;
 import ru.inversion.fx.form.valid.ValidMan;
-import ru.inversion.fx.form.valid.Validator;
+
 import ru.inversion.fx.form.valid.validators.LovValidator;
 import ru.inversion.icons.IBaseIconDescriptor;
 import ru.inversion.icons.IconDescriptor;

@@ -28,7 +28,22 @@ public class JInvDirectoryChooserLov extends AbstractLovBase<File> {
 
     @Override
     public void showChoiceList(ViewContext vc, String filterString, BiConsumer<Boolean, ILov<File>> clb) {
+        launchChooser(vc, filterString, clb, null);
+    }
 
+    @Override
+    public void showAttachedChoice(ViewContext vc, String filter, BiConsumer<Boolean, ILov<File>> clb,
+            java.util.function.BooleanSupplier admission) {
+        if (getClass() == JInvDirectoryChooserLov.class) {
+            if (admission == null || admission.getAsBoolean()) launchChooser(vc, filter, clb, admission);
+            else completeSingleChoice(null, clb, admission);
+        } else {
+            super.showAttachedChoice(vc, filter, clb, admission);
+        }
+    }
+
+    private void launchChooser(ViewContext vc, String filterString, BiConsumer<Boolean, ILov<File>> clb,
+            java.util.function.BooleanSupplier admission) {
         dirChooser.setTitle( getTitle() );
 
         if( dirChooser.getInitialDirectory() == null )
@@ -50,21 +65,19 @@ public class JInvDirectoryChooserLov extends AbstractLovBase<File> {
             dirChooser.setInitialDirectory(Paths.get(System.getProperty("user.home")).toFile());
         }
 
-        completeChoice(dirChooser.showDialog(vc.getStageOrPrimaryStage()), clb);
+        completeChoice(dirChooser.showDialog(vc.getStageOrPrimaryStage()), clb, admission);
     }
 
     private void completeChoice(File selectedDirectory, BiConsumer<Boolean, ILov<File>> clb) {
-        if( selectedDirectory != null)
-        {
-            if( S.isNotNullOrEmpty(fileName) )
-                setValue(selectedDirectory.toPath().resolve(fileName).toFile() );
-             else
-                setValue(selectedDirectory);
+        completeChoice(selectedDirectory, clb, null);
+    }
 
+    private void completeChoice(File directory, BiConsumer<Boolean, ILov<File>> clb,
+            java.util.function.BooleanSupplier admission) {
+        if (directory != null && S.isNotNullOrEmpty(fileName) && (admission == null || admission.getAsBoolean())) {
+            directory = directory.toPath().resolve(fileName).toFile();
         }
-        if (clb != null) {
-            clb.accept(selectedDirectory != null, this);
-        }
+        completeSingleChoice(directory, clb, admission);
     }
 
     public void setInitialDirectory(Path filePath) {

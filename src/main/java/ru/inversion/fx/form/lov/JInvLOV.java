@@ -108,6 +108,7 @@ public class JInvLOV extends AbstractLovBase<Object> implements AutoCloseable {
 
     private void launchChoice(ViewContext vc, String filterString, BiConsumer<Boolean, ILov<Object>> clb,
             java.util.function.BooleanSupplier admission) {
+        if (!canOpenChoice(admission, clb)) return;
         try {
             if (getColumnList().isEmpty()) {
                 throw new IllegalStateException(fore.getString("NE_OPREDELENY_STOLBCY_DLYA_LOV"));
@@ -171,6 +172,13 @@ public class JInvLOV extends AbstractLovBase<Object> implements AutoCloseable {
                 callback.accept(false, this);
             }
         }
+    }
+
+    protected final boolean canOpenChoice(java.util.function.BooleanSupplier admission,
+            BiConsumer<Boolean, ILov<Object>> callback) {
+        if (!closed && (admission == null || admission.getAsBoolean())) return true;
+        if (callback != null) callback.accept(false, this);
+        return false;
     }
 
     private BiPredicate<Object, Boolean> defaultCheck;

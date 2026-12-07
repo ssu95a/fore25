@@ -146,7 +146,22 @@ public class JInvFileChooserLov extends AbstractLovBase<File> {
     /** */
     @Override
     public void showChoiceList( ViewContext vc, String filterString, BiConsumer<Boolean, ILov<File>> clb ) {
+        launchChooser(vc, filterString, clb, null);
+    }
 
+    @Override
+    public void showAttachedChoice(ViewContext vc, String filter, BiConsumer<Boolean, ILov<File>> clb,
+            java.util.function.BooleanSupplier admission) {
+        if (getClass() == JInvFileChooserLov.class) {
+            if (admission == null || admission.getAsBoolean()) launchChooser(vc, filter, clb, admission);
+            else completeSingleChoice(null, clb, admission);
+        } else {
+            super.showAttachedChoice(vc, filter, clb, admission);
+        }
+    }
+
+    private void launchChooser(ViewContext vc, String filterString, BiConsumer<Boolean, ILov<File>> clb,
+            java.util.function.BooleanSupplier admission) {
         FileChooserDialog fc = fileChooser == null ? g_selectAllFileChooser : fileChooser;
 
         fc.titleProperty().bind( titleProperty() );
@@ -168,10 +183,6 @@ public class JInvFileChooserLov extends AbstractLovBase<File> {
         else
             file = fc.showOpenDialog( vc.getStageOrPrimaryStage() );
 
-        if( file != null )
-            setValue(file);
-
-        if( clb != null )
-            clb.accept( file != null, this);
+        completeSingleChoice(file, clb, admission);
     }
 }

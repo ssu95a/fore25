@@ -613,6 +613,10 @@ public abstract class AbstractEntityLovBase<P,T> extends AbstractLovBase<T> impl
         }
     }
 
+    final boolean isRetired() {
+        return closed;
+    }
+
     private void requireOpen() {
         if (closed) {
             throw new IllegalStateException("LOV is retired");

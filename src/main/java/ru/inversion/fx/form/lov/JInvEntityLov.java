@@ -132,6 +132,10 @@ public class JInvEntityLov<P, T> extends AbstractEntityLovBase<P, T> {
 
     private void launchChoice(ViewContext vc, String filterString, BiConsumer<Boolean, ILov<T>> clb,
             java.util.function.BooleanSupplier admission) {
+        if (isRetired() || (admission != null && !admission.getAsBoolean())) {
+            if (clb != null) clb.accept(false, this);
+            return;
+        }
         try {
 
             init( );

@@ -943,6 +943,7 @@ public class ChoiceFilterController extends JInvFXFormController<PFrmFilter> {
         @Override
         public void showAttachedChoice(ViewContext vc, String filterString, BiConsumer<Boolean, ILov<Object>> clb,
                 java.util.function.BooleanSupplier admission) {
+            if (!canOpenChoice(admission, clb)) return;
             try {
                 if (getColumnList().isEmpty()) {
                     throw new IllegalStateException(fore.getString("NE_OPREDELENY_STOLBCY_DLYA_LOV"));
