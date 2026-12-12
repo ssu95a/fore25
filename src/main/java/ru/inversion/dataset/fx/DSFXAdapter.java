@@ -420,6 +420,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         if( dataSet == null || tableView == null )
             throw new IllegalArgumentException("dataSet or table is null");
 
+        requireOpenAdapter();
         if( this.dataSet != null )
             throw new IllegalStateException("dataSet already binded!");
 

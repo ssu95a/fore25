@@ -55,7 +55,17 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
     }
 
     /** */
-    protected IDataSet<T> dataSet;
+    protected volatile IDataSet<T> dataSet;
+
+    private volatile long attachmentRevision;
+    private volatile boolean closed;
+
+    // DSFXAdapter installs its DataSet directly.
+    final void requireOpenAdapter() {
+        if (closed) {
+            throw new IllegalStateException("DataSet adapter is closed");
+        }
+    }
 
     /** */
     final protected List< BindControlInfo<T>> controlList = new ArrayList<>();
@@ -81,8 +91,13 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
         return controlList;
     }
 
-    /** */
-    public void setDataSet(IDataSet<T> ds) {
+    /**
+     * Legacy source replacement. Prefer a new adapter for a new DataSet.
+     * A closed adapter cannot be attached again.
+     */
+    @Deprecated
+    public synchronized void setDataSet(IDataSet<T> ds) {
+        requireOpenAdapter();
 
         if( this.dataSet == ds ) {
             return;
@@ -98,11 +113,16 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
             }
         }
 
-        if( this.dataSet != null ) {
-            this.dataSet.removeNavigationListener(this);
-            this.dataSet.removeRowListener(this);
+        // Invalidate queued events before detaching the previous source.
+        attachmentRevision++;
+        IDataSet<T> previous = this.dataSet;
+        this.dataSet = null;
+        if (previous != null) {
+            previous.removeNavigationListener(this);
+            previous.removeRowListener(this);
         }
 
+        requireOpenAdapter();
         this.dataSet = ds;
 
         if( this.dataSet != null ) {
@@ -125,6 +145,7 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
      */
     public DSControlAdapter<T> bindControl( Object component, String columnName, Callback<T, ? extends Object> callBack, int order )
     {
+        requireOpenAdapter();
         if( component == null ) {
             return this;
         }
@@ -158,6 +179,7 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
             callBack = new EntityPropertyCallback<>(entityProperty);
         }
 
+        requireOpenAdapter();
         controlList.removeIf((p) -> p.getComponent() == component);
 
         if (component instanceof Control && order == -1) {
@@ -210,7 +232,7 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
     public DSControlAdapter<T> bindControl(Object control, Callback<T, ? extends Object> callBack) {
 
         if (callBack == null) {
-            bindControl(control);
+            return bindControl(control);
         }
 
         String columnName = Controls.getFieldNameFromControl(control);
@@ -245,6 +267,7 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
     }
 
     public DSControlAdapter<T> bindControl(String idF7FilterGroup, Object... controls) {
+        requireOpenAdapter();
 
         if (controls != null && idF7FilterGroup != null) {
             Arrays.stream(controls).filter((Object t) -> t instanceof IFilterControl).
@@ -275,14 +298,8 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
      */
     @Override
     public void rowOperation(DataSetRowEvent<T> event) {
-
-        if( event.getRowOperation() == UPDATE && !controlList.isEmpty() ) {
-            Platform.runLater(() -> {
-                final T row = event.getNewRow();
-                controlList.forEach (
-                    (p) -> Controls.setValue( p.getComponent(), p.getClbk().call(row) )
-                );
-            });
+        if (event.getRowOperation() == UPDATE && !controlList.isEmpty()) {
+            enqueueProjection(event.getSource(), event.getNewRow(), false);
         }
     }
 
@@ -300,7 +317,9 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
                 if( ctrl != null )
                     return ctrl.getViewContext();
 
-                return ViewContext.of( n.getScene().getWindow() );
+                var scene = n.getScene();
+                return scene == null || scene.getWindow() == null
+                        ? null : ViewContext.of(scene.getWindow());
             }
         }
         return null;
@@ -308,34 +327,104 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
 
     /** */
     @Override
-    public void navigated( DataSetNavigationEvent<T> event ) {
-
-        Platform.runLater(() -> {
-
-            try {
-
-                T v = event.getNewRow();
-
-                if( v != null )
-                    controlList.stream().forEach((p) -> Controls.setValue ( p.getComponent(), p.getClbk().call( v ) ) );
-                else
-                    controlList.forEach((p) -> Controls.setValue(p.getComponent(), null));
-
-            } catch (Throwable ex) {
-                JInvErrorService.handleException( getViewContext(), ex );
-            }
-        });
-
+    public void navigated(DataSetNavigationEvent<T> event) {
+        enqueueProjection(event.getSource(), event.getNewRow(), true);
     }
 
-    /** */
-    @Override
-    public void close( ) {
+    private boolean isCurrentAttachment(Object source, long revision) {
+        return !closed && source != null && dataSet == source
+                && attachmentRevision == revision;
+    }
 
-        if( dataSet != null ) {
-            dataSet.removeRowListener(this);
-            dataSet.removeNavigationListener(this);
-            dataSet = null; //
+    private void enqueueProjection(Object source, T row, boolean navigation) {
+        long revision = attachmentRevision;
+        if (!isCurrentAttachment(source, revision)) {
+            return;
+        }
+        // Preserve the asynchronous delivery and event order of the legacy route.
+        Platform.runLater(() -> {
+            if (navigation) {
+                try {
+                    project(source, revision, row, true);
+                } catch (Throwable ex) {
+                    JInvErrorService.handleException(getViewContext(), ex);
+                }
+            } else {
+                // Preserve the existing UPDATE error delivery boundary.
+                project(source, revision, row, false);
+            }
+        });
+    }
+
+    private void project(Object source, long revision, T row, boolean navigation) {
+        for (int i = 0; isCurrentAttachment(source, revision)
+                && i < controlList.size(); i++) {
+            BindControlInfo<T> binding = controlList.get(i);
+            Object component = binding.getComponent();
+            Callback<T, ?> callback = binding.getClbk();
+            Object value = navigation && row == null ? null : callback.call(row);
+
+            // A callback can synchronously close/rebind the adapter.
+            if (!isCurrentAttachment(source, revision)
+                    || i >= controlList.size()
+                    || controlList.get(i) != binding
+                    || binding.getComponent() != component
+                    || binding.getClbk() != callback) {
+                return;
+            }
+            Controls.setValue(component, value);
+        }
+    }
+
+    /** Terminal retirement. The DataSet and its context remain caller-owned. */
+    @Override
+    public void close() {
+        IDataSet<T> previous;
+        synchronized (this) {
+            if (closed) {
+                return;
+            }
+            closed = true;
+            attachmentRevision++;
+            previous = dataSet;
+            dataSet = null;
+        }
+        try {
+            if (previous != null) {
+                try {
+                    previous.removeRowListener(this);
+                } finally {
+                    previous.removeNavigationListener(this);
+                }
+            }
+        } finally {
+            // Form resource cleanup may run on a worker thread.
+            if (Platform.isFxApplicationThread()) {
+                releaseControlBindings();
+            } else if (!controlList.isEmpty()) {
+                Platform.runLater(this::releaseControlBindings);
+            }
+        }
+    }
+
+    private void releaseControlBindings() {
+        if (controlList.isEmpty()) {
+            return;
+        }
+        List<BindControlInfo<T>> bindings = new ArrayList<>(controlList);
+        controlList.clear();
+        for (BindControlInfo<T> binding : bindings) {
+            Object component = binding.getComponent();
+            Map<Object, Object> properties = null;
+            if (component instanceof Control control && control.hasProperties()) {
+                properties = control.getProperties();
+            } else if (component instanceof JInvRadioGroup group) {
+                properties = group.getProperties();
+            }
+            // Never remove a marker already transferred to another adapter.
+            if (properties != null && properties.get(PROPERTY_DATA_SET_ADAPTER) == this) {
+                properties.remove(PROPERTY_DATA_SET_ADAPTER);
+            }
         }
     }
 
