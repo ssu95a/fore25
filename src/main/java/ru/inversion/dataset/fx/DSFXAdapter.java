@@ -1052,6 +1052,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     @Override
     public void navigated(DataSetNavigationEvent<T> e) {
 
+        if (dataSet == null || e.getSource() != dataSet) return;
         if( !insideInSetCurrentRow ) {
             positionRow( e.getNewRowIndex() );
         }
@@ -1062,7 +1063,9 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     /** */
     @Override
     public void rowOperation( DataSetRowEvent<T> event ) {
+        if (dataSet == null || event.getSource() != dataSet) return;
         updateEmptyProperty();
+        if (event.getSource() != dataSet) return;
 
         if( event.getRowOperation() == UPDATE ) {
             positionRow( event.getRowIndex() );
@@ -1489,6 +1492,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                     tableView.scrollTo(index);
                 }
 
+                if (dataSet != attachment) return;
                 if( tableView.getSelectionModel() != null ) {
                     boolean previous = insideInSetTableSelection;
                     insideInSetTableSelection = true;

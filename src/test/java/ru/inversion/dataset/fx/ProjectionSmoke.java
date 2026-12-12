@@ -78,12 +78,52 @@ public class ProjectionSmoke {
         } else b.close();
     }
 
+    static class Sink implements ICustomValueControl<String> {
+        List<String> writes = new ArrayList<>();
+        Runnable action;
+        public String getCustomValue() { return writes.isEmpty() ? null : writes.getLast(); }
+        public void setCustomValue(String value) {
+            writes.add(value);
+            if (action != null) action.run();
+        }
+    }
+
+    static void events(String mode) throws Exception {
+        var rows = new Rows();
+        var a = new DSControlAdapter<>(rows);
+        var first = new Sink();
+        var last = new Sink();
+        fx(() -> {
+            a.bindControl(first, null, row -> {
+                if ("B".equals(row) && mode.equals("callback")) rows.setCurrentRowNum(2);
+                return row;
+            }, 0);
+            a.bindControl(last, null, row -> row, 0);
+            if (mode.equals("setter")) first.action = () -> { first.action = null; rows.setCurrentRowNum(2); };
+            rows.setCurrentRowNum(1);
+            if (mode.equals("queued")) a.bindControl(last, null, row -> "new" + row, 0);
+            if (mode.equals("fifo") || mode.equals("queued")) rows.setCurrentRowNum(2);
+        });
+        fx(() -> {});
+        fx(() -> {
+            var expected = switch (mode) {
+                case "fifo" -> List.of("B", "C");
+                case "queued" -> List.of("newC");
+                default -> List.of("C");
+            };
+            check(last.writes.equals(expected), "last " + last.writes);
+            if (mode.equals("callback")) check(first.writes.equals(expected), "first " + first.writes);
+            a.close();
+        });
+    }
+
     public static void main(String[] args) throws Exception {
         Platform.startup(() -> Platform.setImplicitExit(false));
         try {
             switch (args[0]) {
                 case "failure", "table" -> fx(() -> failure(args[0].equals("table")));
                 case "owner", "radio", "nested" -> fx(() -> owner(args[0]));
+                case "callback", "setter", "queued", "fifo" -> events(args[0]);
                 default -> throw new AssertionError(args[0]);
             }
             System.out.println("PASS " + args[0]);

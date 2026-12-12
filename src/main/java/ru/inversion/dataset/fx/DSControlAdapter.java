@@ -218,6 +218,7 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
         if (props != null) {
             Object owner = props.get(PROPERTY_DATA_SET_ADAPTER);
             if (owner instanceof DSControlAdapter<?> old) {
+                if (old != this) old.attachmentRevision++;
                 if (!old.release(component, props)) return this;
             } else if (owner != null) {
                 throw new IllegalStateException("Foreign adapter marker");
@@ -227,6 +228,7 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
         controlList.removeIf(p -> p.getComponent() == component);
         var info = new Binding<T>(columnName, component, callBack, order);
         controlList.add(info);
+        attachmentRevision++;
         if (props == null) return this;
         props.put(PROPERTY_DATA_SET_ADAPTER, this);
         if (!(component instanceof Control control) || !owns(info, props)) return this;
@@ -405,11 +407,15 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
                 && attachmentRevision == revision;
     }
 
+    // Счётчик читается при доставке, поэтому обычные B и C остаются в FIFO.
+    private long fxEvent;
+
     private void enqueueProjection(Object source, T row, boolean navigation) {
         long revision = attachmentRevision;
         if (!isCurrentAttachment(source, revision)) {
             return;
         }
+        if (Platform.isFxApplicationThread()) fxEvent++;
         // Preserve the asynchronous delivery and event order of the legacy route.
         Platform.runLater(() -> {
             if (navigation) {
@@ -426,15 +432,19 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
     }
 
     private void project(Object source, long revision, T row, boolean navigation) {
-        for (int i = 0; isCurrentAttachment(source, revision)
+        long started = fxEvent;
+        for (int i = 0; started == fxEvent && isCurrentAttachment(source, revision)
                 && i < controlList.size(); i++) {
             BindControlInfo<T> binding = controlList.get(i);
             Object component = binding.getComponent();
+            var props = properties(component);
+            if (props != null && props.get(PROPERTY_DATA_SET_ADAPTER) != this) continue;
             Callback<T, ?> callback = binding.getClbk();
             Object value = navigation && row == null ? null : callback.call(row);
 
             // A callback can synchronously close/rebind the adapter.
-            if (!isCurrentAttachment(source, revision)
+            if (started != fxEvent || !isCurrentAttachment(source, revision)
+                    || (props != null && props.get(PROPERTY_DATA_SET_ADAPTER) != this)
                     || i >= controlList.size()
                     || controlList.get(i) != binding
                     || binding.getComponent() != component
