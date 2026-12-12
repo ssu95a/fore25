@@ -181,6 +181,8 @@ public class TSFXAdapter<P>
 
     /** */
     private boolean insideInSetCurrentRow = false;
+    private javafx.beans.property.ReadOnlyObjectProperty<TreeItem<P>> selection;
+    private ChangeListener<TreeItem<P>> selectionListener;
 
     /** */
     private int expandRefreshLevel = 0;
@@ -215,15 +217,17 @@ public class TSFXAdapter<P>
         final JInvTreeTableEx.TreeTableViewSelectionModel<P> selectionModel = treeTableView.getSelectionModel();
 
         selectionModel.setSelectionMode(SelectionMode.SINGLE);
-        selectionModel.selectedItemProperty().addListener(new ChangeListener<TreeItem<P>>() {
+        selection = selectionModel.selectedItemProperty();
+        selectionListener = new ChangeListener<TreeItem<P>>() {
             @Override
             public void changed ( ObservableValue<? extends TreeItem<P>> observable, TreeItem<P> oldValue, TreeItem<P> newValue )
             {
-                if (!insideInSetCurrentRow) {
+                if (!insideInSetCurrentRow && attached()) {
                     setCurrentFromTreeItem(newValue);
                 }
             }
-        });
+        };
+        selection.addListener(selectionListener);
 
         this.expandRefreshLevel = expandLevel;
     }
@@ -609,7 +613,12 @@ public class TSFXAdapter<P>
 
 
     /** */
+    private boolean attached() {
+        return treeDataSet != null && treeTableView.getTSFXAdapter() == this;
+    }
+
     private void refresh() {
+        if (!attached()) return;
 
         final JInvTreeTableEx<P> treeTable = getTreeTable();
 
@@ -621,6 +630,7 @@ public class TSFXAdapter<P>
 
         root = new TreeItem<>();
 
+        if (!attached()) return;
         for( ITreeDataSetItem<P> item : treeDataSet.getRootList() )
              root.getChildren().add(asTreeItem(item));
 
@@ -647,7 +657,7 @@ public class TSFXAdapter<P>
     @Override
     public void dataSetChanged(TreeDataSetEvent<P> e) {
 
-        if( !e.isAfter() )
+        if (treeDataSet == null || e.getSource() != treeDataSet || !e.isAfter())
             return;
 
         updateEmptyProperty(true);
@@ -691,33 +701,21 @@ public class TSFXAdapter<P>
     /** Позиционирование текущей записи */
     private void positionRow(ITreeDataSetItem<P> item) {
 
-        if (item == null)
-        {
-            if (getTreeDataSet().getRootList().isEmpty()) {
-                return;
-            }
-
-            item = getTreeDataSet().getRootList().get(0);
-        }
-
-        if(!(item instanceof TreeItem) ) {
+        if (!Platform.isFxApplicationThread()) {
+            Platform.runLater(() -> positionRow(item));
             return;
         }
-
-        final TreeItem<P> treeItem = (TreeItem<P>) item;
-
-        if (!Platform.isFxApplicationThread()) {
-            Platform.runLater(() -> treeTableView.selectItem(treeItem));
-        }
-        else {
-            treeTableView.selectItem(treeItem);
-        }
+        if (!attached() || treeDataSet.getCurrentItem() != item) return;
+        if (item == null) treeTableView.getSelectionModel().clearSelection();
+        else if (item instanceof TreeItem && item.getDataSet() == treeDataSet)
+            treeTableView.selectItem((TreeItem<P>) item);
     }
 
     /** */
     @Override
     public void navigated( TreeDataSetNavigationEvent<P> event ) {
 
+        if (treeDataSet == null || event.getSource() != treeDataSet) return;
         if( !insideInSetCurrentRow )
              positionRow( event.getNewItem() );
 
@@ -781,7 +779,7 @@ public class TSFXAdapter<P>
     @Override
     public void rowsOperation(TreeDataSetRowsEvent<P> event)
     {
-        if( event.isAfter() )
+        if (treeDataSet != null && event.getSource() == treeDataSet && event.isAfter())
         {
             updateEmptyProperty( event.getItemOperation() == DataSetRowEvent.RowOperationEnum.DELETE );
             refreshImpl();
@@ -791,22 +789,37 @@ public class TSFXAdapter<P>
 
     /** */
     @Override
-    public void close()
-    {
-        if (actionScope != null) {
-            actionScope.retire();
+    public void close() {
+        final ITreeDataSet<P> previous = treeDataSet;
+        if (previous == null) return;
+        try {
+            super.close();
+        } finally {
+            try {
+                try {
+                    previous.removeDataSetListener(this);
+                } finally {
+                    try {
+                        previous.removeRowsListener(this);
+                    } finally {
+                        if (previous instanceof XXITreeDataSet<P> xxi) xxi.removeMarkListener(this);
+                    }
+                }
+            } finally {
+                if (Platform.isFxApplicationThread()) releaseTree();
+                else Platform.runLater(this::releaseTree);
+            }
         }
-        final ITreeDataSet<P> dataSet = getTreeDataSet();
+    }
 
-        if( dataSet == null )
-            return;
-
-        dataSet.removeDataSetListener(this);
-        dataSet.removeRowsListener(this);
-
-        if( dataSet instanceof XXITreeDataSet )
-            ((XXITreeDataSet<P>)dataSet).removeMarkListener(this);
-
-        super.close();
+    private void releaseTree() {
+        if (actionScope != null) actionScope.retire();
+        if (selection != null) {
+            selection.removeListener(selectionListener);
+            selection = null;
+            selectionListener = null;
+        }
+        if (treeTableView.getTSFXAdapter() == this)
+            treeTableView.getProperties().remove(PROPERTY_DATA_SET_ADAPTER);
     }
 }

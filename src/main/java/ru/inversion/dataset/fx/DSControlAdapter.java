@@ -14,6 +14,7 @@ import ru.inversion.fx.form.ViewContext;
 import ru.inversion.fx.form.controls.Controls;
 import ru.inversion.fx.form.controls.IFilterControl;
 import ru.inversion.fx.form.controls.JInvRadioGroup;
+import ru.inversion.fx.form.controls.treetableex.TSControlAdapter;
 import ru.inversion.meta.EntityMetadataFactory;
 import ru.inversion.meta.IEntityProperty;
 import ru.inversion.utils.S;
@@ -67,7 +68,17 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
     }
 
     /** */
-    final protected List< BindControlInfo<T>> controlList = new ArrayList<>();
+    // Передача конкретной привязки дереву через существующий список.
+    final protected List<BindControlInfo<T>> controlList = new ArrayList<>() {
+        @Override public boolean remove(Object entry) {
+            int index = indexOf(entry);
+            if (index < 0) return false;
+            Object target = get(index).getComponent();
+            attachmentRevision++;
+            release(target, properties(target));
+            return true;
+        }
+    };
 
     /** */
     public DSControlAdapter() {
@@ -215,6 +226,11 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
         Map<Object, Object> props = properties(component);
         if (!isCurrentAttachment(ds, revision)) return this;
         if (props != null) {
+            if (props.get(TSControlAdapter.class) instanceof Consumer<?> releaseTree) {
+                ((Consumer<Object>) releaseTree).accept(component);
+                if (props.containsKey(TSControlAdapter.class) || props.containsKey(PROPERTY_DATA_SET_ADAPTER))
+                    return this;
+            }
             Object owner = props.get(PROPERTY_DATA_SET_ADAPTER);
             if (owner instanceof DSControlAdapter<?> old) {
                 if (old != this) old.attachmentRevision++;

@@ -3,11 +3,14 @@ package ru.inversion.fx.form.controls.treetableex;
 import javafx.application.Platform;
 import javafx.scene.control.Control;
 import javafx.util.Callback;
+import ru.inversion.dataset.fx.DSControlAdapter;
+import ru.inversion.dataset.fx.DSFXAdapter;
 import ru.inversion.fx.app.BaseApp;
 import ru.inversion.fx.form.FXFormLauncher;
 import ru.inversion.fx.form.ViewContext;
 import ru.inversion.fx.form.controls.Controls;
 import ru.inversion.fx.form.controls.IFilterControl;
+import ru.inversion.fx.form.controls.JInvRadioGroup;
 import ru.inversion.meta.EntityMetadataFactory;
 import ru.inversion.meta.IEntityProperty;
 import ru.inversion.tds.*;
@@ -42,28 +45,11 @@ public class TSControlAdapter<P>
         }
     }
 
-    /*
-    static private class ControlInfo<P> {
-        private Object component;
-        private Callback<P,?> callback;
-
-        public ControlInfo(Object component, Callback<P, ?> callback) {
-            this.component = component;
-            this.callback = callback;
-        }
-
-        public Object getComponent() {
-            return component;
-        }
-
-        public Callback<P, ?> getCallback() {
-            return callback;
-        }
-    }
-    */
-
-    /** */
-    protected ITreeDataSet<P> treeDataSet;
+    protected volatile ITreeDataSet<P> treeDataSet;
+    private volatile long revision;
+    private long fxEvent;
+    // Один обработчик на дерево, без маркера табличного DSFXAdapter.
+    private final java.util.function.Consumer<Object> releaseTree = this::release;
 
     /** */
     final protected List< Pair<Object,Callback<P,?>> > controlList = new ArrayList<>();
@@ -71,8 +57,20 @@ public class TSControlAdapter<P>
     /** */
     public TSControlAdapter( ITreeDataSet<P> dataSet ) {
         this.treeDataSet = Objects.requireNonNull(dataSet, "'dataSet' is null");
-        this.treeDataSet.addItemListener(this);
-        this.treeDataSet.addNavigationListener(this);
+        try {
+            dataSet.addItemListener(this);
+            requireOpen();
+            dataSet.addNavigationListener(this);
+            requireOpen();
+        } catch (RuntimeException | Error failure) {
+            treeDataSet = null;
+            try {
+                detach(dataSet);
+            } catch (RuntimeException | Error cleanup) {
+                if (cleanup != failure) failure.addSuppressed(cleanup);
+            }
+            throw failure;
+        }
     }
 
     /** */
@@ -89,6 +87,8 @@ public class TSControlAdapter<P>
      */
     public TSControlAdapter<P> bindControl( Object component, String columnName, Callback<P,?> callBack, int order )  {
 
+        requireOpen();
+        long started = revision;
         try {
 
             if( component == null )
@@ -115,17 +115,35 @@ public class TSControlAdapter<P>
             if( callBack == null )
                 callBack = new EntityPropertyCallback<>(entityProperty);
 
-            controlList.removeIf((p) -> p.first == component);
+            var props = properties(component);
+            if (treeDataSet == null || revision != started) return this;
+            if (props != null) {
+                if (props.get(DSFXAdapter.PROPERTY_DATA_SET_ADAPTER) instanceof DSControlAdapter<?> old) {
+                    var entries = old.getBindedControls();
+                    for (var entry : entries) {
+                        if (entry.getComponent() == component) {
+                            entries.remove(entry);
+                            break;
+                        }
+                    }
+                    if (props.containsKey(DSFXAdapter.PROPERTY_DATA_SET_ADAPTER)
+                            || props.containsKey(TSControlAdapter.class)) return this;
+                }
+                if (props.get(TSControlAdapter.class) instanceof java.util.function.Consumer<?> previous) {
+                    ((java.util.function.Consumer<Object>) previous).accept(component);
+                    if (props.containsKey(TSControlAdapter.class)
+                            || props.containsKey(DSFXAdapter.PROPERTY_DATA_SET_ADAPTER)) return this;
+                }
+            } else remove(component);
+            requireOpen();
 
-            controlList.add( new Pair<>( component, callBack ) );
-
-            if( entityProperty != null && component instanceof Control ) {
-
-                Control control = (Control) component;
-
-                afterBindControl( control, entityProperty, callBack );
-
-            }
+            var binding = new Pair<Object, Callback<P, ?>>(component, callBack);
+            controlList.add(binding);
+            revision++;
+            if (props != null) props.put(TSControlAdapter.class, releaseTree);
+            if (entityProperty != null && component instanceof Control control && treeDataSet != null
+                    && props.get(TSControlAdapter.class) == releaseTree && controlList.contains(binding))
+                afterBindControl(control, entityProperty, callBack);
 
             return this;
 
@@ -150,7 +168,7 @@ public class TSControlAdapter<P>
         if( S.isNotNullOrEmpty(columnName) )
             return bindControl( control, columnName, callBack );
 
-        return this;
+        return bindControl(control, null, callBack, 0);
     }
 
     /** */
@@ -199,6 +217,7 @@ public class TSControlAdapter<P>
     /** */
     public TSControlAdapter<P> bindControl( String idF7FilterGroup, Object... controls) {
 
+        requireOpen();
         if (controls != null && idF7FilterGroup != null)
         {
             Arrays.stream(controls).filter(( Object t) -> t instanceof IFilterControl).
@@ -210,43 +229,95 @@ public class TSControlAdapter<P>
         return bindControl(controls);
     }
 
-    /** */
-    @Override
-    public void itemChanged( TreeDataSetItemEvent<P> event) {
-
-        if(event.getEventType() == TreeDataSetItemEvent.ItemEventType.CHANGE_VALUE )
-            Platform.runLater(() -> {
-                P v = event.getNewValue();
-                if( v != null )
-                    controlList.stream().forEach((p) -> Controls.setValue ( p.first, p.second.call( v ) ) );
-                else
-                    controlList.forEach((p) -> Controls.setValue( p.first, null) );
-            });
+    private void requireOpen() {
+        if (treeDataSet == null) throw new IllegalStateException("Tree adapter closed");
     }
 
-    /** */
+    private static Map<Object, Object> properties(Object target) {
+        if (target instanceof Control control) return control.getProperties();
+        if (target instanceof JInvRadioGroup group) return group.getProperties();
+        return null;
+    }
+
+    private void release(Object target) {
+        remove(target);
+        var props = properties(target);
+        if (props != null) props.remove(TSControlAdapter.class, releaseTree);
+    }
+
+    private void remove(Object target) {
+        if (controlList.removeIf(p -> p.first == target)) revision++;
+    }
+
     @Override
-    public void navigated( TreeDataSetNavigationEvent<P> event ) {
+    public void itemChanged(TreeDataSetItemEvent<P> event) {
+        var source = treeDataSet;
+        if (source != null && source == event.getSource() && event.isAfter()
+                && event.getEventType() == TreeDataSetItemEvent.ItemEventType.CHANGE_VALUE
+                && event.getTreeItem() != null && event.getTreeItem() == source.getCurrentItem())
+            enqueue(source, event.getNewValue());
+    }
 
+    @Override
+    public void navigated(TreeDataSetNavigationEvent<P> event) {
+        var source = treeDataSet;
+        var item = event.getNewItem();
+        if (source != null && source == event.getSource() && (item == null || item.getDataSet() == source))
+            enqueue(source, item == null ? null : item.getValue());
+    }
+
+    // Запоминаем значение узла до следующего CHANGE_VALUE.
+    private void enqueue(ITreeDataSet<P> source, P value) {
+        long attached = revision;
+        if (Platform.isFxApplicationThread()) fxEvent++;
         Platform.runLater(() -> {
-
-            final P v = event.getNewItem() == null ? null :  event.getNewItem().getValue();
-
-            if( v != null )
-                controlList.stream().forEach((p) -> Controls.setValue ( p.first, p.second.call( v ) ) );
-            else
-                controlList.forEach((p) -> Controls.setValue( p.first, null) );
+            long started = fxEvent;
+            for (int i = 0; treeDataSet == source && attached == revision && started == fxEvent
+                    && i < controlList.size(); i++) {
+                var binding = controlList.get(i);
+                Object target = binding.first;
+                var callback = binding.second;
+                var props = properties(target);
+                if (props != null && props.get(TSControlAdapter.class) != releaseTree) continue;
+                Object result = value == null ? null : callback.call(value);
+                if (treeDataSet != source || attached != revision || started != fxEvent
+                        || i >= controlList.size() || controlList.get(i) != binding
+                        || target != binding.first || callback != binding.second
+                        || (props != null && props.get(TSControlAdapter.class) != releaseTree)) return;
+                Controls.setValue(target, result);
+            }
         });
     }
 
-    @Override
-    public void close( ) {
+    private void detach(ITreeDataSet<P> source) {
+        try {
+            source.removeItemListener(this);
+        } finally {
+            source.removeNavigationListener(this);
+        }
+    }
 
-        if( treeDataSet != null )
-        {
-            treeDataSet.removeItemListener(this);
-            treeDataSet.removeNavigationListener(this);
-            treeDataSet = null; //
+    @Override
+    public void close() {
+        ITreeDataSet<P> previous;
+        synchronized (this) {
+            previous = treeDataSet;
+            if (previous == null) return;
+            treeDataSet = null;
+            revision++;
+        }
+        try {
+            detach(previous);
+        } finally {
+            if (Platform.isFxApplicationThread()) releaseControls();
+            else if (!controlList.isEmpty()) Platform.runLater(this::releaseControls);
+        }
+    }
+
+    private void releaseControls() {
+        while (!controlList.isEmpty()) {
+            var props = properties(controlList.removeLast().first);
+            if (props != null) props.remove(TSControlAdapter.class, releaseTree);
         }
     }
 

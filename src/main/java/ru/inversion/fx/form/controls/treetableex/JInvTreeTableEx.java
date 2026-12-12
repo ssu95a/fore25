@@ -132,7 +132,7 @@ public class JInvTreeTableEx<P> extends TreeTableView<P> implements IJInvControl
     /** */
     protected boolean isItemVisible( int index )
     {
-        return ((JInvTreeTableViewSkin)getSkin()).isIndexVisible(index);
+        return getSkin() instanceof JInvTreeTableViewSkin skin && skin.isIndexVisible(index);
     }
 
 
@@ -142,10 +142,12 @@ public class JInvTreeTableEx<P> extends TreeTableView<P> implements IJInvControl
         if( item == null || getRoot() == null || getRoot().getChildren().isEmpty() )
             return;
 
+        final TSFXAdapter<P> owner = getTSFXAdapter();
         final TreeItem<P> target = item == getRoot() ? getRoot().getChildren().get(0) : item;
 
         Platform.runLater(() -> {
 
+            if (owner != getTSFXAdapter() || (owner != null && owner.getTreeDataSet() == null)) return;
             if( getRoot() == null || getRoot().getChildren().isEmpty() )
                 return;
 
@@ -161,9 +163,11 @@ public class JInvTreeTableEx<P> extends TreeTableView<P> implements IJInvControl
             if( index < 0 )
                 return;
 
+            if (owner != getTSFXAdapter() || (owner != null && owner.getTreeDataSet() == null)) return;
             if( getSelectionModel().getSelectedItem() != target )
                 getSelectionModel().clearAndSelect(index);
 
+            if (owner != getTSFXAdapter() || (owner != null && owner.getTreeDataSet() == null)) return;
             final TreeTablePosition<P, ?> focusedCell = getFocusModel().getFocusedCell();
 
             final TreeTableColumn<P, ?> focusedColumn = focusedCell == null ? null : focusedCell.getTableColumn();

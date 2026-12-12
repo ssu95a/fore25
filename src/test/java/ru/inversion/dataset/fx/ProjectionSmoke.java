@@ -5,6 +5,8 @@ import java.util.concurrent.*;
 import javafx.application.Platform;
 import javafx.scene.control.*;
 import ru.inversion.dataset.*;
+import ru.inversion.tds.*;
+import ru.inversion.fx.form.controls.treetableex.*;
 import ru.inversion.fx.form.controls.*;
 
 @SuppressWarnings({"unchecked", "deprecation", "rawtypes"})
@@ -153,6 +155,118 @@ public class ProjectionSmoke {
         a.close();
     }
 
+    static class Tree extends SQLTreeDataSet<String> {
+        Tree() { super(String.class); }
+        @Override protected ITreeDataSetItemFactory getItemFactory() {
+            return new ITreeDataSetItemFactory() {
+                public <P> ITreeDataSetItem<P> createItem(ITreeDataSetItem<P> parent, P value) {
+                    return new TreeDataSetItem<>(parent, value, true);
+                }
+                public <P> ITreeDataSetItem<P> createRootItem(ITreeDataSet<P> ds, P value) {
+                    return new TreeDataSetItem<>(ds, value);
+                }
+            };
+        }
+        void clearCursor() { clearCurrentItem(); }
+    }
+
+    static class Details extends TSControlAdapter<String> {
+        Details(Tree rows) { super(rows); }
+        int count() { return controlList.size(); }
+    }
+
+    static void tree(String mode) throws Exception {
+        var rows = new Tree();
+        var a = new Details(rows);
+        var sink = new Sink();
+        rows.createRoot("left", "right");
+        var left = rows.getRootList().get(0);
+        var right = rows.getRootList().get(1);
+        fx(() -> {
+            if (mode.equals("treeOwner")) {
+                var control = new Label();
+                a.bindControl(control, null, x -> x, 0);
+                var b = new Details(rows);
+                b.bindControl(control, null, x -> x, 0);
+                check(a.count() == 0 && b.count() == 1, "two tree owners");
+                b.close();
+            }
+            a.bindControl(sink, null, x -> {
+                if (mode.equals("treeCallback")) a.close();
+                return x;
+            }, 0);
+            rows.setCurrentItem(left);
+            switch (mode) {
+                case "treeClose" -> CompletableFuture.runAsync(a::close).join();
+                case "treeOther" -> right.setValue("wrong");
+                case "treeUpdate" -> left.setValue("changed");
+                case "treeNull" -> rows.clearCursor();
+                case "treeRebind" -> a.bindControl(sink, null, x -> "late", 0);
+            }
+        });
+        fx(() -> {
+            List<String> expected = switch (mode) {
+                case "treeClose", "treeCallback", "treeRebind" -> List.of();
+                case "treeUpdate" -> List.of("left", "changed");
+                case "treeNull" -> Arrays.asList("left", null);
+                default -> List.of("left");
+            };
+            check(sink.writes.equals(expected), "tree " + sink.writes);
+            a.close();
+            a.close();
+            check(a.count() == 0 && rows.getRootList().size() == 2, "cleanup");
+        });
+    }
+
+    static void selection(boolean retire) throws Exception {
+        var rows = new SQLTreeDataSet<Row>(Row.class) {
+            @Override protected ITreeDataSetItemFactory getItemFactory() {
+                return new ITreeDataSetItemFactory() {
+                    public <P> ITreeDataSetItem<P> createItem(ITreeDataSetItem<P> parent, P value) {
+                        throw new UnsupportedOperationException();
+                    }
+                    public <P> ITreeDataSetItem<P> createRootItem(ITreeDataSet<P> ds, P value) {
+                        return new TreeViewItemAdapter<>(ds, value);
+                    }
+                };
+            }
+        };
+        rows.createRoot(new Row());
+        var item = (TreeViewItemAdapter<Row>) rows.getRootList().getFirst();
+        var view = new CompletableFuture<JInvTreeTableEx<Row>>();
+        var adapter = new CompletableFuture<TSFXAdapter<Row>>();
+        fx(() -> {
+            var v = new JInvTreeTableEx<Row>();
+            view.complete(v);
+            var a = TSFXAdapter.<Row>newBuilder().treeTable(v).treeDataSet(rows)
+                    .markMode(TSFXAdapter.ItemMarkMode.NONE).bind();
+            adapter.complete(a);
+            v.getRoot().getChildren().add(item);
+            v.getRoot().setExpanded(true);
+            rows.setCurrentItem(item);
+            if (retire) a.close();
+        });
+        fx(() -> {
+            var v = view.join();
+            check(v.getSelectionModel().getSelectedItem() == (retire ? null : item), "selection");
+            adapter.join().close();
+            check(!v.getProperties().containsKey(DSFXAdapter.PROPERTY_DATA_SET_ADAPTER), "tree marker");
+        });
+    }
+
+    static void cross() {
+        var label = new Label();
+        var ds = new DSControlAdapter<>(new Rows());
+        var ts = new Details(new Tree());
+        ds.bindControl(label, null, x -> x, -1);
+        ts.bindControl(label, null, x -> x, 0);
+        check(ds.getBindedControls().isEmpty(), "DS retained");
+        ds.bindControl(label, null, x -> x, 0);
+        check(ts.count() == 0, "TS retained");
+        ts.close();
+        ds.close();
+    }
+
     public static void main(String[] args) throws Exception {
         Platform.startup(() -> Platform.setImplicitExit(false));
         try {
@@ -161,6 +275,10 @@ public class ProjectionSmoke {
                 case "owner", "radio", "nested" -> fx(() -> owner(args[0]));
                 case "callback", "setter", "queued", "fifo" -> events(args[0]);
                 case "metadata", "detach" -> fx(() -> metadata(args[0].equals("detach")));
+                case "treeOwner", "treeClose", "treeOther", "treeCallback", "treeUpdate",
+                     "treeNull", "treeRebind" -> tree(args[0]);
+                case "select", "retire" -> selection(args[0].equals("retire"));
+                case "cross" -> fx(ProjectionSmoke::cross);
                 default -> throw new AssertionError(args[0]);
             }
             System.out.println("PASS " + args[0]);
