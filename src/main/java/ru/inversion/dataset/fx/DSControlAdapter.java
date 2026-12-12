@@ -448,9 +448,13 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
         });
     }
 
+    boolean ownsProjection() {
+        return true;
+    }
+
     private void project(Object source, long revision, T row, boolean navigation) {
         long started = fxEvent;
-        for (int i = 0; started == fxEvent && isCurrentAttachment(source, revision)
+        for (int i = 0; started == fxEvent && isCurrentAttachment(source, revision) && ownsProjection()
                 && i < controlList.size(); i++) {
             BindControlInfo<T> binding = controlList.get(i);
             Object component = binding.getComponent();
@@ -460,7 +464,7 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
             Object value = navigation && row == null ? null : callback.call(row);
 
             // A callback can synchronously close/rebind the adapter.
-            if (started != fxEvent || !isCurrentAttachment(source, revision)
+            if (started != fxEvent || !isCurrentAttachment(source, revision) || !ownsProjection()
                     || (props != null && props.get(PROPERTY_DATA_SET_ADAPTER) != this)
                     || i >= controlList.size()
                     || controlList.get(i) != binding

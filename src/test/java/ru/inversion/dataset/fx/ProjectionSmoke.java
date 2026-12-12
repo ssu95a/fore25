@@ -267,6 +267,55 @@ public class ProjectionSmoke {
         ds.close();
     }
 
+    static void tableLifecycle(String mode) throws Exception {
+        var rows = new Rows();
+        var a = new DSFXAdapter<String>();
+        var v = new CompletableFuture<TableView<String>>();
+        var b = new DSFXAdapter<String>();
+        fx(() -> {
+            var view = new TableView<String>();
+            v.complete(view);
+            if (mode.equals("installClose")) view.itemsProperty().addListener(obs -> a.close());
+            try {
+                a.bindTable(rows, view, false);
+                if (mode.equals("installClose")) throw new AssertionError("closed bind succeeded");
+                rows.setCurrentRowNum(1);
+                if (mode.equals("replaceView")) b.bindTable(new Rows(), view, false);
+            } catch (IllegalStateException ex) {
+                if (!mode.equals("installClose") || a.getDataSet() != null) throw ex;
+            } catch (Exception ex) {
+                throw new AssertionError(ex);
+            }
+        });
+        fx(() -> {
+            var view = v.join();
+            check(view.getSelectionModel().getSelectedIndex() == (mode.equals("position") ? 1 : -1),
+                    "stale table position " + view.getSelectionModel().getSelectedIndex());
+            a.close();
+            if (mode.equals("replaceView")) check(Controls.getDsAdapterFromControl(view) == (Object) b, "replacement");
+            b.close();
+            check(Controls.getDsAdapterFromControl(view) == null, "table marker");
+        });
+    }
+
+    static void plainLabel() {
+        var rows = new ArrayDataSet<>(Row.class, new ArrayList<Row>(), false);
+        var a = new DSFXAdapter<Row>();
+        var v = new TableView<Row>();
+        v.setTableMenuButtonVisible(true);
+        v.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
+        try {
+            a.bindTable(rows, v, false);
+            var label = new Label();
+            a.bindControl(label, "id");
+            check(a.getBindedControls().size() == 1, "plain label");
+        } catch (Exception ex) {
+            throw new AssertionError(ex);
+        } finally {
+            a.close();
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         Platform.startup(() -> Platform.setImplicitExit(false));
         try {
@@ -279,6 +328,8 @@ public class ProjectionSmoke {
                      "treeNull", "treeRebind" -> tree(args[0]);
                 case "select", "retire" -> selection(args[0].equals("retire"));
                 case "cross" -> fx(ProjectionSmoke::cross);
+                case "installClose", "position", "replaceView" -> tableLifecycle(args[0]);
+                case "label" -> fx(ProjectionSmoke::plainLabel);
                 default -> throw new AssertionError(args[0]);
             }
             System.out.println("PASS " + args[0]);

@@ -426,11 +426,29 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
         actionScope = null;
         replaceSource(dataSet, this);
+        try {
+            installTable(dataSet, tableView, cellValueChangeListener, enableMark);
+            requireOpenAdapter();
+            return this;
+        } catch (Exception | Error failure) {
+            try {
+                close();
+            } catch (RuntimeException | Error cleanup) {
+                if (cleanup != failure) failure.addSuppressed(cleanup);
+            }
+            throw failure;
+        }
+    }
+
+    private void installTable(IDataSet<T> dataSet, TableView<T> tableView,
+                              ICellValueChangeListener cellValueChangeListener, boolean enableMark) throws Exception {
         updateEmptyProperty();
+        requireOpenAdapter();
 
         this.tableView = tableView;
 //
         this.dataSet.setProperty( "ds.handleAutoFilter", autoFilterMaker( ViewContext.of( ViewContext.tryGetWindow(tableView)),getTaskContext()) );
+        requireOpenAdapter();
 
         keyReleaseHandler = event -> refreshCurrentRow();
         tableView.addEventHandler(KeyEvent.KEY_RELEASED, keyReleaseHandler);
@@ -442,6 +460,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         final SwappingScrollBinding scrollBinding = new SwappingScrollBinding();
         swappingScrollBinding = scrollBinding;
         scrollBinding.install();
+        requireOpenAdapter();
 
         keyPressFilter = event ->
         {
@@ -480,6 +499,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         final ObservableList<T> ol = (ObservableList)rows;
 
         this.tableView.setItems( ol );
+        requireOpenAdapter();
         selectionListener = (observable, oldValue, newValue) -> {
             int index = newValue.intValue();
             if( !insideInSetTableSelection && this.dataSet != null
@@ -489,15 +509,18 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         selectionIndex = tableView.getSelectionModel().selectedIndexProperty();
         selectionIndex.addListener(selectionListener);
         this.tableView.getProperties().put( PROPERTY_DATA_SET_ADAPTER, this );
+        requireOpenAdapter();
 
         //после установки адаптера таблицы для statusbar
         setEnableMark( enableMark );
+        requireOpenAdapter();
 
         if( dataSet instanceof ISQLDataSet )
             orderByManager = new OrderByManager<>(this);
 
         //
         bindColumns( cellValueChangeListener );
+        requireOpenAdapter();
 
         //Менеджер колонок + статус бар
         if( tableView instanceof JInvTable )
@@ -514,7 +537,11 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                     filterToolbar.savePrevMarkedRowsProperty().bindBidirectional(this.savePrevMarkedRowsProperty);
             }
         }
-        return this;
+    }
+
+    @Override
+    boolean ownsProjection() {
+        return tableView == null || tableView.getProperties().get(PROPERTY_DATA_SET_ADAPTER) == this;
     }
 
     /** */
@@ -1472,7 +1499,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         if (attachment == null)
             return;
         Platform.runLater(() -> {
-            if (dataSet != attachment)
+            if (dataSet != attachment || !ownsProjection())
                 return;
 
             //rowList.refresh();
@@ -1492,7 +1519,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                     tableView.scrollTo(index);
                 }
 
-                if (dataSet != attachment) return;
+                if (dataSet != attachment || !ownsProjection()) return;
                 if( tableView.getSelectionModel() != null ) {
                     boolean previous = insideInSetTableSelection;
                     insideInSetTableSelection = true;
@@ -1700,6 +1727,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
     /** */
     private void refreshCurrentRow() {
+        if (dataSet == null || !ownsProjection()) return;
 
         insideInSetCurrentRow = true;
 
@@ -1721,7 +1749,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         )
         {
             StringProperty title = new SimpleStringProperty( pd.getPropertyName() );
-            StringProperty label = ((IJInvControl) control).labelTextProperty();
+            StringProperty label = control instanceof IJInvControl inv ? inv.labelTextProperty() : null;
 
             if( label != null)
             {
@@ -1748,7 +1776,8 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             JInvTableColumn<T,?> column = Controls.createColumnByClass( pd.getType(), pd.getPropertyName(), title );
             //column.setFieldName( pd.getPropertyName() );
 
-            String orderBy = pd.makeOrderBy( getTaskContext().dialect() );
+            TaskContext context = getTaskContext();
+            String orderBy = context == null ? null : pd.makeOrderBy(context.dialect());
 
             if( !S.isNullOrEmpty(orderBy) )
                 column.getProperties().put(COLUMN_ORDERBY, orderBy);
@@ -1758,7 +1787,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             if( pd.isTransient() )
                 column.getProperties().put(COLUMN_TRANSIENT, Boolean.TRUE);
 
-            trySetQueryExpr( pd, column );
+            if (context != null) trySetQueryExpr(pd, column);
 
             IEntityProperty<T,?> proxyFor = pd.getProxyFor();
             if (proxyFor != null) {
@@ -1785,8 +1814,11 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             tableView.getColumns().add(column);
 
             column.getProperties().put( COLUMN_SHOW_IN_FILTER, Boolean.FALSE );
-            column.setViewPrefSaver(Controls.getControllerFromControl(tableView).getViewContext().getViewPrefSaver());
-            column.applyViewPrefs();
+            var controller = Controls.getControllerFromControl(tableView);
+            if (controller != null && controller.getViewContext() != null) {
+                column.setViewPrefSaver(controller.getViewContext().getViewPrefSaver());
+                column.applyViewPrefs();
+            }
 
         }
     }//end for
