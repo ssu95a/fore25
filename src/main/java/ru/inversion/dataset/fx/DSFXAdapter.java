@@ -355,15 +355,18 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         };
 
         private final ChangeListener<Number> valueListener = (observable, oldValue, newValue) -> {
+            IDataSet<T> source = dataSet;
             ScrollBar bar = scrollBar;
-            if (bar == null || bulkAppend.get())
+            if (bar == null || bulkAppend.get() || !current(source))
                 return;
 
             double value = Double.isNaN(bar.getValue()) ? bar.getMax() : bar.getValue();
             if (bar.getMax() - value < 1.1 * bar.getVisibleAmount()) {
                 synchronized (DATA_SET_LOCK) {
                     try {
-                        eof.set(!dataSet.swappingData());
+                        if (!current(source)) return;
+                        boolean end = !source.swappingData();
+                        if (current(source)) eof.set(end);
                     } catch (DataSetException ex) {
                         JInvErrorService.handleException(tableView.getScene().getWindow(), ex);
                     }
@@ -393,13 +396,18 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             scrollBar = null;
         }
 
+        private boolean current(IDataSet<T> source) {
+            return source != null && dataSet == source && swappingScrollBinding == this && ownsProjection();
+        }
+
         private void selectLastIfCurrent() {
-            if (swappingScrollBinding == this) {
+            if (current(dataSet)) {
                 tableView.getSelectionModel().selectLast();
             }
         }
 
         private ScrollBar refresh() {
+            if (!current(dataSet)) return null;
             ScrollBar next = findVerticalScrollBar();
             boolean shouldListen = next != null && activated && !bulkAppend.get();
             if (scrollBar != next || listening != shouldListen) {
@@ -420,19 +428,40 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         if( dataSet == null || tableView == null )
             throw new IllegalArgumentException("dataSet or table is null");
 
+        requireOpenAdapter();
         if( this.dataSet != null )
             throw new IllegalStateException("dataSet already binded!");
 
+        Object previous = tableView.getProperties().get(PROPERTY_DATA_SET_ADAPTER);
         actionScope = null;
-        this.dataSet = dataSet;
-        this.dataSet.addRowListener(this);
-        this.dataSet.addNavigationListener(this);
-        this.dataSet.addDataSetListener(this);
-        updateEmptyProperty();
+        replaceSource(dataSet, this);
+        try {
+            if (tableView.getProperties().get(PROPERTY_DATA_SET_ADAPTER) != previous)
+                throw new IllegalStateException("Table owner changed during attachment");
+            installTable(dataSet, tableView, cellValueChangeListener, enableMark);
+            requireTableOwner();
+            return this;
+        } catch (Exception | Error failure) {
+            try {
+                close();
+            } catch (RuntimeException | Error cleanup) {
+                if (cleanup != failure) failure.addSuppressed(cleanup);
+            }
+            throw failure;
+        }
+    }
 
+    private void installTable(IDataSet<T> dataSet, TableView<T> tableView,
+                              ICellValueChangeListener cellValueChangeListener, boolean enableMark) throws Exception {
         this.tableView = tableView;
-//
-        this.dataSet.setProperty( "ds.handleAutoFilter", autoFilterMaker( ViewContext.of( ViewContext.tryGetWindow(tableView)),getTaskContext()) );
+        // Прежний владелец не должен менять свой курсор из уведомлений setItems.
+        tableView.getProperties().put(PROPERTY_DATA_SET_ADAPTER, this);
+        requireTableOwner();
+
+        updateEmptyProperty();
+        requireTableOwner();
+        dataSet.setProperty( "ds.handleAutoFilter", autoFilterMaker( ViewContext.of( ViewContext.tryGetWindow(tableView)),getTaskContext()) );
+        requireTableOwner();
 
         keyReleaseHandler = event -> refreshCurrentRow();
         tableView.addEventHandler(KeyEvent.KEY_RELEASED, keyReleaseHandler);
@@ -444,17 +473,21 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         final SwappingScrollBinding scrollBinding = new SwappingScrollBinding();
         swappingScrollBinding = scrollBinding;
         scrollBinding.install();
+        requireTableOwner();
 
         keyPressFilter = event ->
         {
             //Подгружаем записи по PageDown, если вдруг оказались на последней записи
+            if (!scrollBinding.current(dataSet)) return;
             ScrollBar vsb = scrollBinding.refresh();
             if ( event.getCode() == KeyCode.PAGE_DOWN && vsb != null && vsb.getValue() >= vsb.getMax() ) {
                 try {
 //            logger.info( " -- SWAPPING on PGDN --" );
+                    if (!scrollBinding.current(dataSet)) return;
                     boolean isEof = !dataSet.swappingData();
-                    eof.set( isEof );
-                    if ( !isEof ) {
+                    if (!scrollBinding.current(dataSet)) return;
+                    eof.set(isEof);
+                    if (!isEof && scrollBinding.current(dataSet)) {
                         Platform.runLater(scrollBinding::selectLastIfCurrent);
                     }
                 } catch ( DataSetException ex ) {
@@ -469,6 +502,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         };
         tableView.addEventFilter(KeyEvent.KEY_PRESSED, keyPressFilter);
         tableView.requestFocus();
+        requireTableOwner();
 
         // Связывание данных
         List<T> rows = dataSet.getRows();
@@ -481,23 +515,29 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
         final ObservableList<T> ol = (ObservableList)rows;
 
+        requireTableOwner();
         this.tableView.setItems( ol );
-        this.tableView.getSelectionModel().selectedIndexProperty().addListener((observable, oldValue, newValue) -> {
+        requireTableOwner();
+        selectionListener = (observable, oldValue, newValue) -> {
             int index = newValue.intValue();
             if( !insideInSetTableSelection && this.dataSet != null
                 && index >= 0 && index < this.tableView.getItems().size() )
                 refreshCurrentRow();
-        });
-        this.tableView.getProperties().put( PROPERTY_DATA_SET_ADAPTER, this );
+        };
+        selectionIndex = tableView.getSelectionModel().selectedIndexProperty();
+        selectionIndex.addListener(selectionListener);
+        requireTableOwner();
 
         //после установки адаптера таблицы для statusbar
         setEnableMark( enableMark );
+        requireTableOwner();
 
         if( dataSet instanceof ISQLDataSet )
             orderByManager = new OrderByManager<>(this);
 
         //
         bindColumns( cellValueChangeListener );
+        requireTableOwner();
 
         //Менеджер колонок + статус бар
         if( tableView instanceof JInvTable )
@@ -514,7 +554,16 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                     filterToolbar.savePrevMarkedRowsProperty().bindBidirectional(this.savePrevMarkedRowsProperty);
             }
         }
-        return this;
+    }
+
+    private void requireTableOwner() {
+        requireOpenAdapter();
+        if (!ownsProjection()) throw new IllegalStateException("Table owner changed during installation");
+    }
+
+    @Override
+    boolean ownsProjection() {
+        return tableView == null || tableView.getProperties().get(PROPERTY_DATA_SET_ADAPTER) == this;
     }
 
     /** */
@@ -527,10 +576,38 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     /** */
     @Override
     public void close() {
-        if (actionScope != null) {
-            actionScope.retire();
+        IDataSet<T> previous = dataSet;
+        if (previous != null) workerAttachmentRevision++;
+        try {
+            super.close();
+        } finally {
+            try {
+                if (previous != null) {
+                    try {
+                        previous.removeDataSetListener(this);
+                    } finally {
+                        if (previous instanceof XXIDataSet<T> xxi) xxi.removeMarkDataSetListener(this);
+                    }
+                }
+            } finally {
+                if (Platform.isFxApplicationThread()) releaseTable();
+                else if (tableView != null || actionScope != null) Platform.runLater(this::releaseTable);
+            }
         }
-        if (dataSet != null) workerAttachmentRevision++;
+    }
+
+    private javafx.beans.value.ChangeListener<Number> selectionListener;
+    private javafx.beans.property.ReadOnlyIntegerProperty selectionIndex;
+
+    private void releaseTable() {
+        if (actionScope != null) actionScope.retire();
+        if (selectionIndex != null) {
+            selectionIndex.removeListener(selectionListener);
+            selectionIndex = null;
+            selectionListener = null;
+        }
+        if (tableView != null && tableView.getProperties().get(PROPERTY_DATA_SET_ADAPTER) == this)
+            tableView.getProperties().remove(PROPERTY_DATA_SET_ADAPTER);
         markAllAction = null;
         unMarkAllAction = null;
         if (keyReleaseHandler != null) {
@@ -551,12 +628,6 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             swappingScrollBinding.uninstall();
             swappingScrollBinding = null;
         }
-        if( dataSet != null ) {
-            dataSet.removeDataSetListener(this);
-            if( dataSet instanceof XXIDataSet )
-                ((XXIDataSet<T>) dataSet).removeMarkDataSetListener(this);
-        }
-        super.close();
     }
 
     /** */
@@ -799,14 +870,14 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         }
         IDataSet<T> attachment = dataSet;
         long revision = workerAttachmentRevision;
-        if (!ownsMarkAttachment(view, attachment, revision)) {
+        if (!ownsViewAttachment(view, attachment, revision)) {
             return;
         }
         ActionMap actions = getActionMap();
         ForeAction operation = actions.getLocal(ACTION_MARK_CURRENT_ROW);
         if (operation == null) {
             operation = ForeActions.custom(bundle.getString("MARK"), event -> {
-                if (ownsMarkAttachment(view, attachment, revision)) {
+                if (ownsViewAttachment(view, attachment, revision)) {
                     revertMarkCurrentRow();
                 }
             });
@@ -815,7 +886,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         ActionInvocation.invoke(operation, ForeAction::handle, null);
     }
 
-    private boolean ownsMarkAttachment(TableView<T> view, IDataSet<T> attachment, long revision) {
+    private boolean ownsViewAttachment(TableView<T> view, IDataSet<T> attachment, long revision) {
         return attachment != null && dataSet == attachment && tableView == view && workerAttachmentRevision == revision
                 && view.getProperties().get(PROPERTY_DATA_SET_ADAPTER) == this;
     }
@@ -1015,12 +1086,12 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     @Override
     public void dataSetChanged( DataSetEvent e ) {
         IDataSet<T> attachment = dataSet;
-        if( e.isAfter() )
-            updateEmptyProperty();
+        if (attachment == null || e.getSource() != attachment || !e.isAfter()) return;
+        updateEmptyProperty();
 
-        if (attachment != null && e.isAfter() && e.getEventType() == DataSetEvent.DataSetEventType.EXECUTE) {
+        if (e.getEventType() == DataSetEvent.DataSetEventType.EXECUTE) {
             Platform.runLater(() -> {
-                if (dataSet == attachment)
+                if (dataSet == attachment && ownsProjection())
                     refresh();
             });
         }
@@ -1030,6 +1101,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     @Override
     public void navigated(DataSetNavigationEvent<T> e) {
 
+        if (dataSet == null || e.getSource() != dataSet) return;
         if( !insideInSetCurrentRow ) {
             positionRow( e.getNewRowIndex() );
         }
@@ -1040,7 +1112,9 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     /** */
     @Override
     public void rowOperation( DataSetRowEvent<T> event ) {
+        if (dataSet == null || event.getSource() != dataSet) return;
         updateEmptyProperty();
+        if (event.getSource() != dataSet) return;
 
         if( event.getRowOperation() == UPDATE ) {
             positionRow( event.getRowIndex() );
@@ -1425,14 +1499,16 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         long revision = workerAttachmentRevision;
         if (attachment == null) return;
         Platform.runLater(() -> {
-            if (workerAttachmentRevision != revision || dataSet != attachment) return;
             var table = getTable();
+            if (table == null || !ownsViewAttachment(table, attachment, revision)) return;
             var items = table.getItems();
             if (index >= 0 && index < items.size()) {
                 int focused = table.getSelectionModel().getFocusedIndex();
-                items.set(index, items.get(index));
+                T row = items.get(index);
+                if (!ownsViewAttachment(table, attachment, revision) || table.getItems() != items) return;
+                items.set(index, row);
                 // Слушатель списка может синхронно снять привязку.
-                if (workerAttachmentRevision == revision && dataSet == attachment)
+                if (ownsViewAttachment(table, attachment, revision) && table.getItems() == items)
                     table.getSelectionModel().focus(focused);
             }
         });
@@ -1447,7 +1523,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         if (attachment == null)
             return;
         Platform.runLater(() -> {
-            if (dataSet != attachment)
+            if (dataSet != attachment || !ownsProjection())
                 return;
 
             //rowList.refresh();
@@ -1467,6 +1543,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                     tableView.scrollTo(index);
                 }
 
+                if (dataSet != attachment || !ownsProjection()) return;
                 if( tableView.getSelectionModel() != null ) {
                     boolean previous = insideInSetTableSelection;
                     insideInSetTableSelection = true;
@@ -1674,6 +1751,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
     /** */
     private void refreshCurrentRow() {
+        if (dataSet == null || !ownsProjection()) return;
 
         insideInSetCurrentRow = true;
 
@@ -1695,7 +1773,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         )
         {
             StringProperty title = new SimpleStringProperty( pd.getPropertyName() );
-            StringProperty label = ((IJInvControl) control).labelTextProperty();
+            StringProperty label = control instanceof IJInvControl inv ? inv.labelTextProperty() : null;
 
             if( label != null)
             {
@@ -1722,7 +1800,8 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             JInvTableColumn<T,?> column = Controls.createColumnByClass( pd.getType(), pd.getPropertyName(), title );
             //column.setFieldName( pd.getPropertyName() );
 
-            String orderBy = pd.makeOrderBy( getTaskContext().dialect() );
+            TaskContext context = getTaskContext();
+            String orderBy = context == null ? null : pd.makeOrderBy(context.dialect());
 
             if( !S.isNullOrEmpty(orderBy) )
                 column.getProperties().put(COLUMN_ORDERBY, orderBy);
@@ -1732,7 +1811,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             if( pd.isTransient() )
                 column.getProperties().put(COLUMN_TRANSIENT, Boolean.TRUE);
 
-            trySetQueryExpr( pd, column );
+            if (context != null) trySetQueryExpr(pd, column);
 
             IEntityProperty<T,?> proxyFor = pd.getProxyFor();
             if (proxyFor != null) {
@@ -1759,8 +1838,11 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             tableView.getColumns().add(column);
 
             column.getProperties().put( COLUMN_SHOW_IN_FILTER, Boolean.FALSE );
-            column.setViewPrefSaver(Controls.getControllerFromControl(tableView).getViewContext().getViewPrefSaver());
-            column.applyViewPrefs();
+            var controller = Controls.getControllerFromControl(tableView);
+            if (controller != null && controller.getViewContext() != null) {
+                column.setViewPrefSaver(controller.getViewContext().getViewPrefSaver());
+                column.applyViewPrefs();
+            }
 
         }
     }//end for
