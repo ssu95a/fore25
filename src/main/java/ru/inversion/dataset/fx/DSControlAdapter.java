@@ -17,7 +17,6 @@ import ru.inversion.fx.form.controls.JInvRadioGroup;
 import ru.inversion.meta.EntityMetadataFactory;
 import ru.inversion.meta.IEntityProperty;
 import ru.inversion.utils.S;
-import ru.inversion.utils.U;
 
 import java.util.*;
 import java.util.function.Consumer;
@@ -82,6 +81,7 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
     }
 
     private boolean changingSource;
+    private Class<?> boundRowClass;
 
     // Не допускаем вложенную установку из методов слушателя.
     final synchronized void replaceSource(IDataSet<T> next, IDataSetListener extra) {
@@ -148,16 +148,15 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
             return;
         }
 
-        if (!controlList.isEmpty()
-            && !U.containsNull(ds, this.dataSet)
-            && !U.containsNull(ds.getRowClass(), this.dataSet.getRowClass())) {
-
-            if( ds.getRowClass() != this.dataSet.getRowClass()) {
-                //throw new IllegalArgumentException(Tags.PRODUCT_LABEL + "The record type in both DataSet must be the same.");
-                System.out.println( Tags.PRODUCT_LABEL + "wrn: different types of records in dataSets." );
-            }
+        // Тип привязок сохраняется и при временном отключении источника.
+        if (ds != null && !controlList.isEmpty()) {
+            long revision = attachmentRevision;
+            Class<?> type = ds.getRowClass();
+            requireOpenAdapter();
+            if (revision != attachmentRevision) return;
+            if (boundRowClass != null && (type == null || !boundRowClass.isAssignableFrom(type)))
+                throw new IllegalArgumentException("DataSet row type incompatible with bound controls");
         }
-
         replaceSource(ds, null);
     }
 
@@ -226,6 +225,8 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
         }
         if (!isCurrentAttachment(ds, revision)) return this;
         controlList.removeIf(p -> p.getComponent() == component);
+        if (controlList.isEmpty() || boundRowClass == null || boundRowClass.isAssignableFrom(rowClass))
+            boundRowClass = rowClass;
         var info = new Binding<T>(columnName, component, callBack, order);
         controlList.add(info);
         attachmentRevision++;
@@ -481,6 +482,7 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
     }
 
     private void releaseControlBindings() {
+        boundRowClass = null;
         while (!controlList.isEmpty()) {
             Object target = controlList.getFirst().getComponent();
             release(target, properties(target));

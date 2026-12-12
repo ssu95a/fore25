@@ -117,6 +117,42 @@ public class ProjectionSmoke {
         });
     }
 
+    @javax.persistence.Entity
+    public static class Row {
+        @javax.persistence.Id @javax.persistence.Column(name = "ID")
+        public String getId() { return "id"; }
+        public void setId(String id) {}
+    }
+
+    static void metadata(boolean detach) {
+        var rows = new ArrayDataSet<>(Row.class, new ArrayList<Row>(), false);
+        var a = new DSControlAdapter<>(rows) {
+            int hooks;
+            @Override protected void afterBindControl(Control control, ru.inversion.meta.IEntityProperty<Row, ?> ep,
+                                                      javafx.util.Callback<Row, ?> callback) {
+                hooks++;
+            }
+        };
+        var label = new Label();
+        a.bindControl(label, "id");
+        check(a.hooks == 1 && a.getViewContext() == null, "hook or scene");
+        try {
+            a.bindControl(label, "absent");
+            throw new AssertionError("missing field");
+        } catch (IllegalArgumentException expected) {
+            check(a.getBindedControls().size() == 1, "failed bind replaced control");
+        }
+        if (detach) a.setDataSet(null);
+        try {
+            a.setDataSet((IDataSet) new Rows());
+            throw new AssertionError("incompatible getter admitted");
+        } catch (IllegalArgumentException expected) {
+            check(a.getDataSet() == (detach ? null : rows), "source changed");
+        }
+        a.setDataSet(rows);
+        a.close();
+    }
+
     public static void main(String[] args) throws Exception {
         Platform.startup(() -> Platform.setImplicitExit(false));
         try {
@@ -124,6 +160,7 @@ public class ProjectionSmoke {
                 case "failure", "table" -> fx(() -> failure(args[0].equals("table")));
                 case "owner", "radio", "nested" -> fx(() -> owner(args[0]));
                 case "callback", "setter", "queued", "fifo" -> events(args[0]);
+                case "metadata", "detach" -> fx(() -> metadata(args[0].equals("detach")));
                 default -> throw new AssertionError(args[0]);
             }
             System.out.println("PASS " + args[0]);
