@@ -355,15 +355,18 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         };
 
         private final ChangeListener<Number> valueListener = (observable, oldValue, newValue) -> {
+            IDataSet<T> source = dataSet;
             ScrollBar bar = scrollBar;
-            if (bar == null || bulkAppend.get())
+            if (bar == null || bulkAppend.get() || !current(source))
                 return;
 
             double value = Double.isNaN(bar.getValue()) ? bar.getMax() : bar.getValue();
             if (bar.getMax() - value < 1.1 * bar.getVisibleAmount()) {
                 synchronized (DATA_SET_LOCK) {
                     try {
-                        eof.set(!dataSet.swappingData());
+                        if (!current(source)) return;
+                        boolean end = !source.swappingData();
+                        if (current(source)) eof.set(end);
                     } catch (DataSetException ex) {
                         JInvErrorService.handleException(tableView.getScene().getWindow(), ex);
                     }
@@ -393,13 +396,18 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             scrollBar = null;
         }
 
+        private boolean current(IDataSet<T> source) {
+            return source != null && dataSet == source && swappingScrollBinding == this && ownsProjection();
+        }
+
         private void selectLastIfCurrent() {
-            if (swappingScrollBinding == this) {
+            if (current(dataSet)) {
                 tableView.getSelectionModel().selectLast();
             }
         }
 
         private ScrollBar refresh() {
+            if (!current(dataSet)) return null;
             ScrollBar next = findVerticalScrollBar();
             boolean shouldListen = next != null && activated && !bulkAppend.get();
             if (scrollBar != next || listening != shouldListen) {
@@ -424,11 +432,14 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         if( this.dataSet != null )
             throw new IllegalStateException("dataSet already binded!");
 
+        Object previous = tableView.getProperties().get(PROPERTY_DATA_SET_ADAPTER);
         actionScope = null;
         replaceSource(dataSet, this);
         try {
+            if (tableView.getProperties().get(PROPERTY_DATA_SET_ADAPTER) != previous)
+                throw new IllegalStateException("Table owner changed during attachment");
             installTable(dataSet, tableView, cellValueChangeListener, enableMark);
-            requireOpenAdapter();
+            requireTableOwner();
             return this;
         } catch (Exception | Error failure) {
             try {
@@ -442,13 +453,15 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
     private void installTable(IDataSet<T> dataSet, TableView<T> tableView,
                               ICellValueChangeListener cellValueChangeListener, boolean enableMark) throws Exception {
-        updateEmptyProperty();
-        requireOpenAdapter();
-
         this.tableView = tableView;
-//
-        this.dataSet.setProperty( "ds.handleAutoFilter", autoFilterMaker( ViewContext.of( ViewContext.tryGetWindow(tableView)),getTaskContext()) );
-        requireOpenAdapter();
+        // Прежний владелец не должен менять свой курсор из уведомлений setItems.
+        tableView.getProperties().put(PROPERTY_DATA_SET_ADAPTER, this);
+        requireTableOwner();
+
+        updateEmptyProperty();
+        requireTableOwner();
+        dataSet.setProperty( "ds.handleAutoFilter", autoFilterMaker( ViewContext.of( ViewContext.tryGetWindow(tableView)),getTaskContext()) );
+        requireTableOwner();
 
         keyReleaseHandler = event -> refreshCurrentRow();
         tableView.addEventHandler(KeyEvent.KEY_RELEASED, keyReleaseHandler);
@@ -460,18 +473,21 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         final SwappingScrollBinding scrollBinding = new SwappingScrollBinding();
         swappingScrollBinding = scrollBinding;
         scrollBinding.install();
-        requireOpenAdapter();
+        requireTableOwner();
 
         keyPressFilter = event ->
         {
             //Подгружаем записи по PageDown, если вдруг оказались на последней записи
+            if (!scrollBinding.current(dataSet)) return;
             ScrollBar vsb = scrollBinding.refresh();
             if ( event.getCode() == KeyCode.PAGE_DOWN && vsb != null && vsb.getValue() >= vsb.getMax() ) {
                 try {
 //            logger.info( " -- SWAPPING on PGDN --" );
+                    if (!scrollBinding.current(dataSet)) return;
                     boolean isEof = !dataSet.swappingData();
-                    eof.set( isEof );
-                    if ( !isEof ) {
+                    if (!scrollBinding.current(dataSet)) return;
+                    eof.set(isEof);
+                    if (!isEof && scrollBinding.current(dataSet)) {
                         Platform.runLater(scrollBinding::selectLastIfCurrent);
                     }
                 } catch ( DataSetException ex ) {
@@ -486,6 +502,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         };
         tableView.addEventFilter(KeyEvent.KEY_PRESSED, keyPressFilter);
         tableView.requestFocus();
+        requireTableOwner();
 
         // Связывание данных
         List<T> rows = dataSet.getRows();
@@ -498,8 +515,9 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
         final ObservableList<T> ol = (ObservableList)rows;
 
+        requireTableOwner();
         this.tableView.setItems( ol );
-        requireOpenAdapter();
+        requireTableOwner();
         selectionListener = (observable, oldValue, newValue) -> {
             int index = newValue.intValue();
             if( !insideInSetTableSelection && this.dataSet != null
@@ -508,19 +526,18 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         };
         selectionIndex = tableView.getSelectionModel().selectedIndexProperty();
         selectionIndex.addListener(selectionListener);
-        this.tableView.getProperties().put( PROPERTY_DATA_SET_ADAPTER, this );
-        requireOpenAdapter();
+        requireTableOwner();
 
         //после установки адаптера таблицы для statusbar
         setEnableMark( enableMark );
-        requireOpenAdapter();
+        requireTableOwner();
 
         if( dataSet instanceof ISQLDataSet )
             orderByManager = new OrderByManager<>(this);
 
         //
         bindColumns( cellValueChangeListener );
-        requireOpenAdapter();
+        requireTableOwner();
 
         //Менеджер колонок + статус бар
         if( tableView instanceof JInvTable )
@@ -537,6 +554,11 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                     filterToolbar.savePrevMarkedRowsProperty().bindBidirectional(this.savePrevMarkedRowsProperty);
             }
         }
+    }
+
+    private void requireTableOwner() {
+        requireOpenAdapter();
+        if (!ownsProjection()) throw new IllegalStateException("Table owner changed during installation");
     }
 
     @Override
@@ -848,14 +870,14 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         }
         IDataSet<T> attachment = dataSet;
         long revision = workerAttachmentRevision;
-        if (!ownsMarkAttachment(view, attachment, revision)) {
+        if (!ownsViewAttachment(view, attachment, revision)) {
             return;
         }
         ActionMap actions = getActionMap();
         ForeAction operation = actions.getLocal(ACTION_MARK_CURRENT_ROW);
         if (operation == null) {
             operation = ForeActions.custom(bundle.getString("MARK"), event -> {
-                if (ownsMarkAttachment(view, attachment, revision)) {
+                if (ownsViewAttachment(view, attachment, revision)) {
                     revertMarkCurrentRow();
                 }
             });
@@ -864,7 +886,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         ActionInvocation.invoke(operation, ForeAction::handle, null);
     }
 
-    private boolean ownsMarkAttachment(TableView<T> view, IDataSet<T> attachment, long revision) {
+    private boolean ownsViewAttachment(TableView<T> view, IDataSet<T> attachment, long revision) {
         return attachment != null && dataSet == attachment && tableView == view && workerAttachmentRevision == revision
                 && view.getProperties().get(PROPERTY_DATA_SET_ADAPTER) == this;
     }
@@ -1064,12 +1086,12 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     @Override
     public void dataSetChanged( DataSetEvent e ) {
         IDataSet<T> attachment = dataSet;
-        if( e.isAfter() )
-            updateEmptyProperty();
+        if (attachment == null || e.getSource() != attachment || !e.isAfter()) return;
+        updateEmptyProperty();
 
-        if (attachment != null && e.isAfter() && e.getEventType() == DataSetEvent.DataSetEventType.EXECUTE) {
+        if (e.getEventType() == DataSetEvent.DataSetEventType.EXECUTE) {
             Platform.runLater(() -> {
-                if (dataSet == attachment)
+                if (dataSet == attachment && ownsProjection())
                     refresh();
             });
         }
@@ -1477,14 +1499,16 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         long revision = workerAttachmentRevision;
         if (attachment == null) return;
         Platform.runLater(() -> {
-            if (workerAttachmentRevision != revision || dataSet != attachment) return;
             var table = getTable();
+            if (table == null || !ownsViewAttachment(table, attachment, revision)) return;
             var items = table.getItems();
             if (index >= 0 && index < items.size()) {
                 int focused = table.getSelectionModel().getFocusedIndex();
-                items.set(index, items.get(index));
+                T row = items.get(index);
+                if (!ownsViewAttachment(table, attachment, revision) || table.getItems() != items) return;
+                items.set(index, row);
                 // Слушатель списка может синхронно снять привязку.
-                if (workerAttachmentRevision == revision && dataSet == attachment)
+                if (ownsViewAttachment(table, attachment, revision) && table.getItems() == items)
                     table.getSelectionModel().focus(focused);
             }
         });
