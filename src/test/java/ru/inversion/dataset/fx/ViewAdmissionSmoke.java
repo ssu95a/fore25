@@ -12,6 +12,8 @@ import javafx.scene.control.*;
 import javafx.scene.control.skin.TableViewSkin;
 import javafx.scene.input.*;
 import ru.inversion.dataset.*;
+import ru.inversion.fx.form.controls.treetableex.*;
+import ru.inversion.tds.*;
 
 import static ru.inversion.dataset.fx.ProjectionSmoke.check;
 import static ru.inversion.dataset.fx.ProjectionSmoke.fx;
@@ -137,6 +139,115 @@ public class ViewAdmissionSmoke {
         });
     }
 
+    static final class TreeRows extends SQLTreeDataSet<ProjectionSmoke.Row> {
+        final RuntimeException failure = new IllegalArgumentException("install rows");
+        final RuntimeException cleanup = new IllegalStateException("cleanup rows");
+        int items, nav, data, rows, closes;
+        boolean fail, failData, suppress;
+        TSFXAdapter<?> registered;
+        TreeRows() { super(ProjectionSmoke.Row.class); }
+
+        @Override public void addItemListener(ITreeDataSetItemListener<ProjectionSmoke.Row> l) {
+            super.addItemListener(l);
+            if (l instanceof TSFXAdapter<?> adapter) {
+                registered = adapter;
+                items++;
+            }
+        }
+        @Override public void removeItemListener(ITreeDataSetItemListener<ProjectionSmoke.Row> l) {
+            super.removeItemListener(l);
+            if (l instanceof TSFXAdapter<?>) items--;
+        }
+        @Override public void addNavigationListener(ITreeDataSetNavigationListener<ProjectionSmoke.Row> l) {
+            super.addNavigationListener(l);
+            if (l instanceof TSFXAdapter<?>) nav++;
+        }
+        @Override public void removeNavigationListener(ITreeDataSetNavigationListener<ProjectionSmoke.Row> l) {
+            super.removeNavigationListener(l);
+            if (l instanceof TSFXAdapter<?>) nav--;
+        }
+        @Override public void addDataSetListener(ITreeDataSetListener<ProjectionSmoke.Row> l) {
+            super.addDataSetListener(l);
+            if (l instanceof TSFXAdapter<?>) {
+                data++;
+                if (failData) throw failure;
+            }
+        }
+        @Override public void removeDataSetListener(ITreeDataSetListener<ProjectionSmoke.Row> l) {
+            super.removeDataSetListener(l);
+            if (l instanceof TSFXAdapter<?>) data--;
+        }
+        @Override public void addRowsListener(ITreeDataSetRowsListener<ProjectionSmoke.Row> l) {
+            super.addRowsListener(l);
+            if (l instanceof TSFXAdapter<?>) {
+                rows++;
+                if (fail) throw failure;
+            }
+        }
+        @Override public void removeRowsListener(ITreeDataSetRowsListener<ProjectionSmoke.Row> l) {
+            super.removeRowsListener(l);
+            if (l instanceof TSFXAdapter<?>) {
+                rows--;
+                if (suppress) throw cleanup;
+            }
+        }
+        @Override public void close() { closes++; }
+        List<Integer> counts() { return List.of(items,nav,data,rows); }
+    }
+
+    static TSFXAdapter<ProjectionSmoke.Row> bindTree(TreeRows source, JInvTreeTableEx<ProjectionSmoke.Row> view) {
+        return TSFXAdapter.<ProjectionSmoke.Row>newBuilder().treeTable(view).treeDataSet(source)
+                .markMode(TSFXAdapter.ItemMarkMode.NONE).bind();
+    }
+
+    static void tree(String mode) {
+        var view = new JInvTreeTableEx<ProjectionSmoke.Row>();
+        var a = new TreeRows();
+        var b = new TreeRows();
+        var owner = new CompletableFuture<TSFXAdapter<ProjectionSmoke.Row>>();
+        var replacement = new CompletableFuture<TSFXAdapter<ProjectionSmoke.Row>>();
+        view.getProperties().addListener((MapChangeListener<Object,Object>) change -> {
+            if (change.wasAdded() && KEY.equals(change.getKey()) && owner.complete(view.getTSFXAdapter())
+                    && mode.equals("treeMarker")) owner.join().close();
+        });
+        view.rootProperty().addListener((obs,old,root) -> {
+            if (old != null || root == null) return;
+            if (mode.equals("treeRoot")) view.getTSFXAdapter().close();
+            if (mode.equals("treeReplace")) replacement.complete(bindTree(b,view));
+        });
+        a.fail = mode.equals("treeFail") || mode.equals("treeSuppressed");
+        a.suppress = mode.equals("treeSuppressed");
+        a.failData = mode.equals("treeDataFail");
+        RuntimeException failure = null;
+        try { bindTree(a,view); }
+        catch (RuntimeException ex) { failure = ex; }
+        var adapter = a.registered;
+        check(adapter != null, "base listener never installed");
+        boolean selected = field(adapter, TSFXAdapter.class, "selectionListener") != null;
+        System.out.printf("RESULT %s counts=%s borrowed=%d markerA=%s selectedListener=%s cause=%s suppressed=%d%n",
+                mode,a.counts(),a.closes,view.getTSFXAdapter()==adapter,selected,failure,
+                failure==null ? 0 : failure.getSuppressed().length);
+        if (mode.equals("treeNormal")) {
+            check(failure==null && selected && view.getTSFXAdapter()==adapter && a.counts().equals(List.of(1,1,1,1)),
+                    "normal install");
+        } else {
+            if (a.fail || a.failData) {
+                check(failure==a.failure,"lost cause");
+                if (a.suppress) check(Arrays.asList(failure.getSuppressed()).contains(a.cleanup),"lost suppression");
+            } else check(failure instanceof IllegalStateException,"interrupted install returned or wrong exception");
+            check(!selected && adapter.getTreeDataSet()==null && a.counts().equals(List.of(0,0,0,0)), "leak");
+        }
+        adapter.close();
+        adapter.close();
+        check(a.counts().equals(List.of(0,0,0,0)) && a.closes==0, "terminal cleanup");
+        if (mode.equals("treeReplace")) {
+            check(replacement.isDone() && view.getTSFXAdapter()==replacement.join()
+                    && b.counts().equals(List.of(1,1,1,1)), "replacement");
+            replacement.join().close();
+        }
+        check(view.getTSFXAdapter()==null && b.closes==0, "final marker");
+    }
+
     public static void main(String[] args) throws Exception {
         var uncaught = new CopyOnWriteArrayList<Throwable>();
         Platform.startup(() -> {
@@ -144,7 +255,8 @@ public class ViewAdmissionSmoke {
             Thread.currentThread().setUncaughtExceptionHandler((thread,error) -> uncaught.add(error));
         });
         try {
-            table(args[0]);
+            if (args[0].startsWith("tree")) fx(() -> tree(args[0]));
+            else table(args[0]);
             check(uncaught.isEmpty(), uncaught.toString());
             System.out.println("PASS "+args[0]);
         } finally { Platform.exit(); }

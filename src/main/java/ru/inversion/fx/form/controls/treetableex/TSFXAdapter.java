@@ -201,35 +201,49 @@ public class TSFXAdapter<P>
         this.markMode      = markMode;
         this.treeTableView = Objects.requireNonNull( treeTableView, "'tableView' is null" );
 
-        this.treeTableView.setProperty( PROPERTY_DATA_SET_ADAPTER, this );
-
-        this.treeDataSet.addDataSetListener(this);
-        this.treeDataSet.addRowsListener   (this);
-
-        this.treeTableView.setShowRoot( false );
-        this.treeTableView.setRoot( new TreeItem<>() );
-
         this.cellValueChangeListener = cellValueChangeListener;
-
-        //
-        bindColumns( );
-
-        final JInvTreeTableEx.TreeTableViewSelectionModel<P> selectionModel = treeTableView.getSelectionModel();
-
-        selectionModel.setSelectionMode(SelectionMode.SINGLE);
-        selection = selectionModel.selectedItemProperty();
-        selectionListener = new ChangeListener<TreeItem<P>>() {
-            @Override
-            public void changed ( ObservableValue<? extends TreeItem<P>> observable, TreeItem<P> oldValue, TreeItem<P> newValue )
-            {
-                if (!insideInSetCurrentRow && attached()) {
-                    setCurrentFromTreeItem(newValue);
-                }
-            }
-        };
-        selection.addListener(selectionListener);
-
         this.expandRefreshLevel = expandLevel;
+
+        // Сначала регистрируем слушатели. Публикация маркера уже вызывает код формы.
+        boolean rowsStarted = false;
+        try {
+            var previous = treeTableView.getTSFXAdapter();
+            dataSet.addDataSetListener(this);
+            requireOwner(previous);
+            rowsStarted = true;
+            dataSet.addRowsListener(this);
+            requireOwner(previous);
+            treeTableView.setProperty(PROPERTY_DATA_SET_ADAPTER, this);
+            requireOwner(this);
+            treeTableView.setShowRoot(false);
+            requireOwner(this);
+            treeTableView.setRoot(new TreeItem<>());
+            requireOwner(this);
+            bindColumns();
+            requireOwner(this);
+
+            var model = treeTableView.getSelectionModel();
+            model.setSelectionMode(SelectionMode.SINGLE);
+            requireOwner(this);
+            selection = model.selectedItemProperty();
+            selectionListener = (observable, oldValue, newValue) -> {
+                if (!insideInSetCurrentRow && attached()) setCurrentFromTreeItem(newValue);
+            };
+            selection.addListener(selectionListener);
+            requireOwner(this);
+        } catch (RuntimeException | Error failure) {
+            try {
+                retire(rowsStarted);
+            } catch (RuntimeException | Error cleanup) {
+                if (cleanup != failure) failure.addSuppressed(cleanup);
+            }
+            throw failure;
+        }
+    }
+
+    private void requireOwner(TSFXAdapter<P> expected) {
+        if (treeDataSet == null || treeTableView.getTSFXAdapter() != expected)
+            throw new IllegalStateException("Tree adapter closed or replaced during installation");
     }
 
     /** */
@@ -528,7 +542,9 @@ public class TSFXAdapter<P>
                 return;
             }
 
+            requireOwner(this);
             xxiDs.addMarkListener(this);
+            requireOwner(this);
             JInvTreeTableColumnEx<P,Boolean> markColumn = new JInvTreeTableColumnEx<>();
             markColumn.setSortable(false);
             markColumn.getProperties().put(COLUMN_MARK, Boolean.TRUE);
@@ -565,11 +581,14 @@ public class TSFXAdapter<P>
 
             try {
 
-                if( BaseApp.APP().getViewPrefService().isMarkLeft() )
+                boolean left = BaseApp.APP().getViewPrefService().isMarkLeft();
+                requireOwner(this);
+                if (left)
                     getTreeTable().getColumns().add(1, markColumn);
                 else
                     getTreeTable().getColumns().add( markColumn );
 
+                requireOwner(this);
                 BaseApp.APP().getViewPrefService().refreshTableColumn( markColumn );
 
             } catch(AppException aex ) {
@@ -583,6 +602,7 @@ public class TSFXAdapter<P>
     protected void bindColumns( ) throws TreeDataSetException {
 
         final Class<P> classEntity = getTreeDataSet().getRowClass();
+        requireOwner(this);
 
         if( classEntity == null )
             return;
@@ -604,10 +624,14 @@ public class TSFXAdapter<P>
 
             final IEntityProperty<P, ?> property = em.getProperty(invColumn.getFieldName());
 
-            if( property != null )
-                invColumn.bind( (IEntityProperty) property, cellValueChangeListener );
+            requireOwner(this);
+            if (property != null) {
+                invColumn.bind((IEntityProperty) property, cellValueChangeListener);
+                requireOwner(this);
+            }
         }
 
+        requireOwner(this);
         initMarkColumn();
     }
 
@@ -790,6 +814,10 @@ public class TSFXAdapter<P>
     /** */
     @Override
     public void close() {
+        retire(true);
+    }
+
+    private void retire(boolean rowsStarted) {
         final ITreeDataSet<P> previous = treeDataSet;
         if (previous == null) return;
         try {
@@ -800,7 +828,7 @@ public class TSFXAdapter<P>
                     previous.removeDataSetListener(this);
                 } finally {
                     try {
-                        previous.removeRowsListener(this);
+                        if (rowsStarted) previous.removeRowsListener(this);
                     } finally {
                         if (previous instanceof XXITreeDataSet<P> xxi) xxi.removeMarkListener(this);
                     }
@@ -819,7 +847,7 @@ public class TSFXAdapter<P>
             selection = null;
             selectionListener = null;
         }
-        if (treeTableView.getTSFXAdapter() == this)
+        if (treeTableView != null && treeTableView.getProperties().get(PROPERTY_DATA_SET_ADAPTER) == this)
             treeTableView.getProperties().remove(PROPERTY_DATA_SET_ADAPTER);
     }
 }
