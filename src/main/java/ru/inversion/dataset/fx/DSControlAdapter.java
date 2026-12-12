@@ -184,6 +184,7 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
             throw new IllegalArgumentException(Tags.PRODUCT_LABEL + "columnName and callBack is null");
         }
 
+        long revision = attachmentRevision;
         IDataSet ds = getDataSet();
         if( ds == null ) {
             throw new IllegalStateException(Tags.PRODUCT_LABEL + "DataSet is not initialized.");
@@ -209,44 +210,83 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
             callBack = new EntityPropertyCallback<>(entityProperty);
         }
 
-        requireOpenAdapter();
-        controlList.removeIf((p) -> p.getComponent() == component);
-
-        if (component instanceof Control && order == -1) {
-            ((Control) component).getProperties().put(COLUMN_SHOW_IN_FILTER, Boolean.FALSE);
+        boolean transientField = entityProperty != null && entityProperty.isTransient();
+        IEntityProperty proxy = entityProperty == null ? null : entityProperty.getProxyFor();
+        Object proxyName = proxy == null ? null : proxy.getColumnName();
+        Map<Object, Object> props = properties(component);
+        if (!isCurrentAttachment(ds, revision)) return this;
+        if (props != null) {
+            Object owner = props.get(PROPERTY_DATA_SET_ADAPTER);
+            if (owner instanceof DSControlAdapter<?> old) {
+                if (!old.release(component, props)) return this;
+            } else if (owner != null) {
+                throw new IllegalStateException("Foreign adapter marker");
+            }
         }
-
-        BindControlInfo info = new BindControlInfo<>(columnName, component, callBack, order);
-
+        if (!isCurrentAttachment(ds, revision)) return this;
+        controlList.removeIf(p -> p.getComponent() == component);
+        var info = new Binding<T>(columnName, component, callBack, order);
         controlList.add(info);
+        if (props == null) return this;
+        props.put(PROPERTY_DATA_SET_ADAPTER, this);
+        if (!(component instanceof Control control) || !owns(info, props)) return this;
+        // Не присваиваем себе метаданные приложения.
+        if (order == -1 && !props.containsKey(COLUMN_SHOW_IN_FILTER)) {
+            info.hidden = true;
+            props.put(COLUMN_SHOW_IN_FILTER, Boolean.FALSE);
+            if (!owns(info, props)) return this;
+        }
+        if (transientField && !props.containsKey(COLUMN_TRANSIENT)) {
+            info.transientField = true;
+            props.put(COLUMN_TRANSIENT, Boolean.TRUE);
+            if (!owns(info, props)) return this;
+        }
+        if (proxyName != null && !props.containsKey(COLUMN_PROXY_FOR)) {
+            info.proxy = proxyName;
+            props.put(COLUMN_PROXY_FOR, proxyName);
+            if (!owns(info, props)) return this;
+        }
+        if (entityProperty != null) afterBindControl(control, entityProperty, callBack);
+        return this;
+    }
 
-        if (entityProperty != null && component instanceof Control) {
-//            Class clazz = getDataSet( ).getRowClass( );
-//            
-//            IEntityProperty property = EntityMetadataFactory.<T>getEntityMetaData(clazz).getProperty(columnName);
+    private static final class Binding<T> extends BindControlInfo<T> {
+        boolean hidden, transientField;
+        Object proxy;
 
-            Control control = (Control) component;
+        Binding(String name, Object component, Callback<T, ?> callback, int order) {
+            super(name, component, callback, order);
+        }
+    }
 
-            if (entityProperty.isTransient()) {
-                control.getProperties().put(COLUMN_TRANSIENT, Boolean.TRUE);
-            }
+    private static Map<Object, Object> properties(Object target) {
+        if (target instanceof Control control) return control.getProperties();
+        if (target instanceof JInvRadioGroup group) return group.getProperties();
+        return null;
+    }
 
-            IEntityProperty proxyFor = entityProperty.getProxyFor();
-            if (proxyFor != null) {
-                control.getProperties().put(COLUMN_PROXY_FOR, proxyFor.getColumnName());
-            }
+    private boolean owns(BindControlInfo<T> info, Map<Object, Object> props) {
+        return !closed && props.get(PROPERTY_DATA_SET_ADAPTER) == this && controlList.contains(info);
+    }
 
-            control.getProperties().put(PROPERTY_DATA_SET_ADAPTER, this);
-
-            afterBindControl(control, entityProperty, callBack);
-
-        } else {
-            if (component instanceof JInvRadioGroup) {
-                ((JInvRadioGroup) component).getProperties().put(PROPERTY_DATA_SET_ADAPTER, this);
+    private boolean release(Object target, Map<Object, Object> props) {
+        for (int i = 0; i < controlList.size(); i++) {
+            if (controlList.get(i).getComponent() == target) {
+                var old = controlList.remove(i);
+                if (props == null || props.get(PROPERTY_DATA_SET_ADAPTER) != this) return false;
+                if (old instanceof Binding<?> b) {
+                    if (b.hidden) props.remove(COLUMN_SHOW_IN_FILTER, Boolean.FALSE);
+                    if (props.get(PROPERTY_DATA_SET_ADAPTER) != this) return false;
+                    if (b.transientField) props.remove(COLUMN_TRANSIENT, Boolean.TRUE);
+                    if (props.get(PROPERTY_DATA_SET_ADAPTER) != this) return false;
+                    if (b.proxy != null && props.get(COLUMN_PROXY_FOR) == b.proxy)
+                        props.remove(COLUMN_PROXY_FOR);
+                }
+                props.remove(PROPERTY_DATA_SET_ADAPTER, this);
+                return !props.containsKey(PROPERTY_DATA_SET_ADAPTER);
             }
         }
-
-        return this;
+        return false;
     }
 
     /**
@@ -270,8 +310,7 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
             return bindControl(control, columnName, callBack);
         }
 
-        return this;
-        //throw new IllegalArgumentException(Tags.PRODUCT_LABEL + "Control without FIELD_NAME");
+        return bindControl(control, null, callBack, 0);
     }
 
     /** */
@@ -432,23 +471,9 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
     }
 
     private void releaseControlBindings() {
-        if (controlList.isEmpty()) {
-            return;
-        }
-        List<BindControlInfo<T>> bindings = new ArrayList<>(controlList);
-        controlList.clear();
-        for (BindControlInfo<T> binding : bindings) {
-            Object component = binding.getComponent();
-            Map<Object, Object> properties = null;
-            if (component instanceof Control control && control.hasProperties()) {
-                properties = control.getProperties();
-            } else if (component instanceof JInvRadioGroup group) {
-                properties = group.getProperties();
-            }
-            // Never remove a marker already transferred to another adapter.
-            if (properties != null && properties.get(PROPERTY_DATA_SET_ADAPTER) == this) {
-                properties.remove(PROPERTY_DATA_SET_ADAPTER);
-            }
+        while (!controlList.isEmpty()) {
+            Object target = controlList.getFirst().getComponent();
+            release(target, properties(target));
         }
     }
 

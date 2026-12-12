@@ -50,11 +50,40 @@ public class ProjectionSmoke {
         check(!rows.attached && adapter.getDataSet() == null, "partial attachment");
     }
 
+    static void owner(String mode) {
+        var a = new DSControlAdapter<>(new Rows());
+        var b = new DSControlAdapter<>(new Rows());
+        var label = new Label();
+        Object control = mode.equals("radio") ? new JInvRadioGroup("G", new javafx.scene.layout.VBox()) : label;
+        var props = label.getProperties();
+        String key = DSFXAdapter.PROPERTY_DATA_SET_ADAPTER;
+        if (mode.equals("nested")) {
+            props.addListener((javafx.collections.MapChangeListener<Object,Object>) ch -> {
+                if (key.equals(ch.getKey()) && ch.getValueAdded() == a)
+                    b.bindControl(label, null, row -> row, 0);
+            });
+        }
+        a.bindControl(control, null, row -> row, -1);
+        if (!mode.equals("nested")) b.bindControl(control, null, row -> row, 2);
+        check(a.getBindedControls().isEmpty(), "former owner");
+        a.close();
+        check(b.getBindedControls().size() == 1, "new owner");
+        if (control == label) {
+            check(props.get(key) == b && Controls.getDsAdapterFromControl(label) == null, "typed marker");
+            check(!props.containsKey(JInvTableColumn.COLUMN_SHOW_IN_FILTER), "stale F7");
+            props.put(JInvTableColumn.COLUMN_SHOW_IN_FILTER, false);
+            b.bindControl(label, null, row -> row, -1);
+            b.close();
+            check(Boolean.FALSE.equals(props.get(JInvTableColumn.COLUMN_SHOW_IN_FILTER)), "borrowed F7");
+        } else b.close();
+    }
+
     public static void main(String[] args) throws Exception {
         Platform.startup(() -> Platform.setImplicitExit(false));
         try {
             switch (args[0]) {
                 case "failure", "table" -> fx(() -> failure(args[0].equals("table")));
+                case "owner", "radio", "nested" -> fx(() -> owner(args[0]));
                 default -> throw new AssertionError(args[0]);
             }
             System.out.println("PASS " + args[0]);
