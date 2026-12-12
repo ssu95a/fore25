@@ -425,10 +425,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             throw new IllegalStateException("dataSet already binded!");
 
         actionScope = null;
-        this.dataSet = dataSet;
-        this.dataSet.addRowListener(this);
-        this.dataSet.addNavigationListener(this);
-        this.dataSet.addDataSetListener(this);
+        replaceSource(dataSet, this);
         updateEmptyProperty();
 
         this.tableView = tableView;
@@ -483,12 +480,14 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         final ObservableList<T> ol = (ObservableList)rows;
 
         this.tableView.setItems( ol );
-        this.tableView.getSelectionModel().selectedIndexProperty().addListener((observable, oldValue, newValue) -> {
+        selectionListener = (observable, oldValue, newValue) -> {
             int index = newValue.intValue();
             if( !insideInSetTableSelection && this.dataSet != null
                 && index >= 0 && index < this.tableView.getItems().size() )
                 refreshCurrentRow();
-        });
+        };
+        selectionIndex = tableView.getSelectionModel().selectedIndexProperty();
+        selectionIndex.addListener(selectionListener);
         this.tableView.getProperties().put( PROPERTY_DATA_SET_ADAPTER, this );
 
         //после установки адаптера таблицы для statusbar
@@ -528,10 +527,38 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     /** */
     @Override
     public void close() {
-        if (actionScope != null) {
-            actionScope.retire();
+        IDataSet<T> previous = dataSet;
+        if (previous != null) workerAttachmentRevision++;
+        try {
+            super.close();
+        } finally {
+            try {
+                if (previous != null) {
+                    try {
+                        previous.removeDataSetListener(this);
+                    } finally {
+                        if (previous instanceof XXIDataSet<T> xxi) xxi.removeMarkDataSetListener(this);
+                    }
+                }
+            } finally {
+                if (Platform.isFxApplicationThread()) releaseTable();
+                else if (tableView != null || actionScope != null) Platform.runLater(this::releaseTable);
+            }
         }
-        if (dataSet != null) workerAttachmentRevision++;
+    }
+
+    private javafx.beans.value.ChangeListener<Number> selectionListener;
+    private javafx.beans.property.ReadOnlyIntegerProperty selectionIndex;
+
+    private void releaseTable() {
+        if (actionScope != null) actionScope.retire();
+        if (selectionIndex != null) {
+            selectionIndex.removeListener(selectionListener);
+            selectionIndex = null;
+            selectionListener = null;
+        }
+        if (tableView != null && tableView.getProperties().get(PROPERTY_DATA_SET_ADAPTER) == this)
+            tableView.getProperties().remove(PROPERTY_DATA_SET_ADAPTER);
         markAllAction = null;
         unMarkAllAction = null;
         if (keyReleaseHandler != null) {
@@ -552,12 +579,6 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             swappingScrollBinding.uninstall();
             swappingScrollBinding = null;
         }
-        if( dataSet != null ) {
-            dataSet.removeDataSetListener(this);
-            if( dataSet instanceof XXIDataSet )
-                ((XXIDataSet<T>) dataSet).removeMarkDataSetListener(this);
-        }
-        super.close();
     }
 
     /** */

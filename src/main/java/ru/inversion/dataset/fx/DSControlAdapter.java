@@ -78,11 +78,56 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
     /** */
     public DSControlAdapter(IDataSet<T> dataSet) {
 
-        this.dataSet = dataSet;
+        replaceSource(dataSet, null);
+    }
 
-        if( this.dataSet != null ) {
-            this.dataSet.addNavigationListener(this);
-            this.dataSet.addRowListener(this);
+    private boolean changingSource;
+
+    // Не допускаем вложенную установку из методов слушателя.
+    final synchronized void replaceSource(IDataSet<T> next, IDataSetListener extra) {
+        requireOpenAdapter();
+        if (changingSource) throw new IllegalStateException("Recursive DataSet installation");
+        if (dataSet == next) return;
+        changingSource = true;
+        try {
+            IDataSet<T> previous = dataSet;
+            attachmentRevision++;
+            dataSet = null;
+            if (previous != null) detach(previous);
+            requireOpenAdapter();
+            if (next == null) return;
+            dataSet = next;
+            try {
+                next.addNavigationListener(this);
+                requireOpenAdapter();
+                next.addRowListener(this);
+                requireOpenAdapter();
+                if (extra != null) next.addDataSetListener(extra);
+                requireOpenAdapter();
+            } catch (RuntimeException | Error failure) {
+                dataSet = null;
+                attachmentRevision++;
+                try {
+                    try {
+                        if (extra != null) next.removeDataSetListener(extra);
+                    } finally {
+                        detach(next);
+                    }
+                } catch (RuntimeException | Error cleanup) {
+                    if (cleanup != failure) failure.addSuppressed(cleanup);
+                }
+                throw failure;
+            }
+        } finally {
+            changingSource = false;
+        }
+    }
+
+    private void detach(IDataSet<T> previous) {
+        try {
+            previous.removeRowListener(this);
+        } finally {
+            previous.removeNavigationListener(this);
         }
     }
 
@@ -113,22 +158,7 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
             }
         }
 
-        // Invalidate queued events before detaching the previous source.
-        attachmentRevision++;
-        IDataSet<T> previous = this.dataSet;
-        this.dataSet = null;
-        if (previous != null) {
-            previous.removeNavigationListener(this);
-            previous.removeRowListener(this);
-        }
-
-        requireOpenAdapter();
-        this.dataSet = ds;
-
-        if( this.dataSet != null ) {
-            this.dataSet.addNavigationListener(this);
-            this.dataSet.addRowListener(this);
-        }
+        replaceSource(ds, null);
     }
 
     /** */
@@ -390,13 +420,7 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
             dataSet = null;
         }
         try {
-            if (previous != null) {
-                try {
-                    previous.removeRowListener(this);
-                } finally {
-                    previous.removeNavigationListener(this);
-                }
-            }
+            if (previous != null) detach(previous);
         } finally {
             // Form resource cleanup may run on a worker thread.
             if (Platform.isFxApplicationThread()) {
