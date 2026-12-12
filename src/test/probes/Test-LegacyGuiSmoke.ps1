@@ -1,170 +1,100 @@
-[CmdletBinding(DefaultParameterSetName = 'Default')]
+[CmdletBinding()]
 param(
-    [Parameter(ParameterSetName = 'ActionKeyUnified')]
     [switch] $ActionKeyUnified,
-    [Parameter(ParameterSetName = 'ActionMapMarkView')]
     [switch] $ActionMapMarkView,
-    [Parameter(ParameterSetName = 'ActionKeyContext')]
     [switch] $ActionKeyContext,
-    [Parameter(ParameterSetName = 'ActionMapAdapters')]
     [switch] $ActionMapAdapters,
-    [Parameter(ParameterSetName = 'ActionMapController')]
     [switch] $ActionMapController,
-    [Parameter(ParameterSetName = 'ActionMapCore')]
     [switch] $ActionMapCore,
-    [Parameter(ParameterSetName = 'ActionWaitOwnership')]
     [switch] $ActionWaitOwnership,
-    [Parameter(ParameterSetName = 'AlertsFacade')]
     [switch] $AlertsFacade,
-    [Parameter(ParameterSetName = 'AlertsCheckbox')]
     [switch] $AlertsCheckbox,
-    [Parameter(ParameterSetName = 'AlertsLayout')]
     [switch] $AlertsLayout,
-    [Parameter(ParameterSetName = 'AlertsLifecycle')]
     [switch] $AlertsLifecycle,
-    [Parameter(ParameterSetName = 'AlertsKeyboard')]
     [switch] $AlertsKeyboard,
-    [Parameter(ParameterSetName = 'AlertsMaker')]
     [switch] $AlertsMaker,
-    [Parameter(ParameterSetName = 'TableAdapterRowRefreshClose')]
     [switch] $TableAdapterRowRefreshClose,
-    [Parameter(ParameterSetName = 'TableAdapterBulkMarkClose')]
     [switch] $TableAdapterBulkMarkClose,
-    [Parameter(ParameterSetName = 'TableAdapterBulkMarkErrorDelivery')]
     [switch] $TableAdapterBulkMarkErrorDelivery,
-    [Parameter(ParameterSetName = 'TableAdapterSearchMissDelivery')]
     [switch] $TableAdapterSearchMissDelivery,
-    [Parameter(ParameterSetName = 'TableAdapterSearchWorkerClose')]
     [switch] $TableAdapterSearchWorkerClose,
-    [Parameter(ParameterSetName = 'TableAdapterBulkWorkerClose')]
     [switch] $TableAdapterBulkWorkerClose,
-    [Parameter(ParameterSetName = 'CurrencyLovDelayedCompletion')]
     [switch] $CurrencyLovDelayedCompletion,
-    [Parameter(ParameterSetName = 'TableAdapterSearchListener')]
     [switch] $TableAdapterSearchListener,
-    [Parameter(ParameterSetName = 'TextAreaToolbarOwnership')]
     [switch] $TextAreaToolbarOwnership,
-    [Parameter(ParameterSetName = 'TableEditRowIdentity')]
     [switch] $TableEditRowIdentity,
-    [Parameter(ParameterSetName = 'TableAdapterBulkClose')]
     [switch] $TableAdapterBulkClose,
-    [Parameter(ParameterSetName = 'TableAdapterQueuedClose')]
     [switch] $TableAdapterQueuedClose,
-    [Parameter(ParameterSetName = 'TextFieldLovDelayedCompletion')]
     [switch] $TextFieldLovDelayedCompletion,
-    [Parameter(ParameterSetName = 'TableAdapterPagingClose')]
     [switch] $TableAdapterPagingClose,
-    [Parameter(ParameterSetName = 'TextAreaLovDelayedCompletion')]
     [switch] $TextAreaLovDelayedCompletion,
-    [Parameter(ParameterSetName = 'ExternalLovReadOnly')]
     [switch] $ExternalLovReadOnly,
-    [Parameter(ParameterSetName = 'WrapButtonOwnership')]
     [switch] $WrapButtonOwnership,
-    [Parameter(ParameterSetName = 'TabPaneSkinListeners')]
     [switch] $TabPaneSkinListeners,
-    [Parameter(ParameterSetName = 'TextAreaSkinDisposal')]
     [switch] $TextAreaSkinDisposal,
-    [Parameter(ParameterSetName = 'ValidatorSubchanges')]
     [switch] $ValidatorSubchanges,
-    [Parameter(ParameterSetName = 'TableAdapterClose')]
     [switch] $TableAdapterClose,
-    [Parameter(ParameterSetName = 'TextAreaLovLifecycle')]
     [switch] $TextAreaLovLifecycle,
-    [Parameter(ParameterSetName = 'ActionSecurityAdmission')]
     [switch] $ActionSecurityAdmission,
-    [Parameter(ParameterSetName = 'LegacyActionFacade')]
     [switch] $LegacyActionFacade,
-    [Parameter(ParameterSetName = 'ForeActionInvocation')]
     [switch] $ForeActionInvocation,
-    [Parameter(ParameterSetName = 'ForeActionModel')]
     [switch] $ForeActionModel,
-    [Parameter(ParameterSetName = 'FEButtonConstruction')]
     [switch] $FEButtonConstruction,
-    [Parameter(ParameterSetName = 'TextFieldInnerButtonOwnership')]
     [switch] $TextFieldInnerButtonOwnership,
-    [Parameter(ParameterSetName = 'ButtonTargetAssociation')]
     [switch] $ButtonTargetAssociation,
-    [Parameter(ParameterSetName = 'FEActionDelegation')]
     [switch] $FEActionDelegation,
-    [Parameter(ParameterSetName = 'TextAreaContextMenuLifecycle')]
     [switch] $TextAreaContextMenuLifecycle,
-    [Parameter(ParameterSetName = 'TextFieldContextMenuLifecycle')]
     [switch] $TextFieldContextMenuLifecycle,
-    [Parameter(ParameterSetName = 'TextFieldSkinDisposal')]
     [switch] $TextFieldSkinDisposal,
-    [Parameter(ParameterSetName = 'LovBindingInterleaving')]
     [switch] $LovBindingInterleaving,
-    [Parameter(ParameterSetName = 'BoundLovSetter')]
     [switch] $BoundLovSetter,
-    [Parameter(ParameterSetName = 'WrapButtonDeferred')]
     [switch] $WrapButtonDeferred,
-    [Parameter(ParameterSetName = 'Editors')]
     [switch] $Editors,
-    [Parameter(ParameterSetName = 'TableEditing')]
     [switch] $TableEditing,
-    [Parameter(ParameterSetName = 'TableCancel')]
     [switch] $TableCancel,
-    [Parameter(ParameterSetName = 'EditorReentry')]
     [switch] $EditorReentry,
-    [Parameter(ParameterSetName = 'DataBinding')]
     [switch] $DataBinding,
-    [Parameter(ParameterSetName = 'FormLifecycle')]
     [switch] $FormLifecycle,
-    [Parameter(ParameterSetName = 'FormCancel')]
     [switch] $FormCancel,
-    [Parameter(ParameterSetName = 'SceneKeyLookup')]
     [switch] $SceneKeyLookup,
-    [Parameter(ParameterSetName = 'LovListenerLifecycle')]
     [switch] $LovListenerLifecycle,
-    [Parameter(ParameterSetName = 'LovDefaultValidation')]
     [switch] $LovDefaultValidation,
-    [Parameter(ParameterSetName = 'LovIntegration')]
     [switch] $LovIntegration,
-    [Parameter(ParameterSetName = 'SingletonCloseVeto')]
     [switch] $SingletonCloseVeto,
-    [Parameter(ParameterSetName = 'SingletonLifecycleMatrix')]
     [switch] $SingletonLifecycleMatrix,
-    [Parameter(ParameterSetName = 'ValidatorScopedUnbind')]
     [switch] $ValidatorScopedUnbind,
-    [Parameter(ParameterSetName = 'ValidatorMultiControl')]
     [switch] $ValidatorMultiControl,
-    [Parameter(ParameterSetName = 'TextFields')]
     [switch] $TextFields,
-    [Parameter(ParameterSetName = 'ValueFields')]
     [switch] $ValueFields,
-    [Parameter(ParameterSetName = 'ValueLifecycle')]
     [switch] $ValueLifecycle,
-    [Parameter(ParameterSetName = 'MoneyDecimal')]
     [switch] $MoneyDecimal,
-    [Parameter(ParameterSetName = 'DatePickerBinding')]
     [switch] $DatePickerBinding,
-    [Parameter(ParameterSetName = 'NodeTraversal')]
     [switch] $NodeTraversal,
-    [Parameter(ParameterSetName = 'RadioReadOnly')]
     [switch] $RadioReadOnly,
-    [Parameter(ParameterSetName = 'ComboReadOnly')]
     [switch] $ComboReadOnly,
-    [Parameter(ParameterSetName = 'CheckBoxReadOnly')]
     [switch] $CheckBoxReadOnly,
-    [Parameter(ParameterSetName = 'ValueChangedFlag')]
     [switch] $ValueChangedFlag,
-    [Parameter(ParameterSetName = 'ControlsFollowup')]
     [switch] $ControlsFollowup,
-    [Parameter(ParameterSetName = 'ChoiceAdapter')]
     [switch] $ChoiceAdapter,
-    [Parameter(ParameterSetName = 'BinderChoiceNull')]
     [switch] $BinderChoiceNull,
-    [Parameter(ParameterSetName = 'ChoiceNullLookup')]
     [switch] $ChoiceNullLookup,
-    [Parameter(ParameterSetName = 'ChoiceNonNullSet')]
     [switch] $ChoiceNonNullSet,
-    [Parameter(ParameterSetName = 'RadioReadOnly')]
-    [Parameter(ParameterSetName = 'ComboReadOnly')]
-    [Parameter(ParameterSetName = 'CheckBoxReadOnly')]
     [switch] $RobotInput,
     [ValidateNotNullOrEmpty()]
     [string] $SettingsFile
 )
+
+$probeParameters = $MyInvocation.MyCommand.Parameters
+# Count only explicitly enabled probe switches, excluding common parameters.
+$selectors = @($PSBoundParameters.Keys | Where-Object {
+    $_ -ne 'RobotInput' -and $PSBoundParameters[$_] -and
+    $probeParameters[$_].ParameterType -eq [switch] -and
+    $_ -notin [System.Management.Automation.PSCmdlet]::CommonParameters
+})
+if ($selectors.Count -gt 1) { throw 'Choose at most one probe selector' }
+if ($RobotInput -and !($RadioReadOnly -or $ComboReadOnly -or $CheckBoxReadOnly)) {
+    throw 'RobotInput requires RadioReadOnly, ComboReadOnly or CheckBoxReadOnly'
+}
 
 $probeId = 'GUI-001'
 $probeClass = 'LegacyGuiSmoke'
@@ -459,7 +389,7 @@ New-Item -ItemType Directory -Path $output | Out-Null
 $dependencyFile = Join-Path $output 'dependencies.txt'
 Push-Location $root
 try {
-    & $maven @mavenSettings '-Pbuild' '-Dmaven.buildNumber.skip=true' '-DskipTests' 'compile' 'dependency:build-classpath' "-Dmdep.outputFile=$dependencyFile" '-DincludeScope=test'
+    & $maven @mavenSettings '-o' '-Pbuild' '-Dmaven.buildNumber.skip=true' '-DskipTests' 'compile' 'dependency:build-classpath' "-Dmdep.outputFile=$dependencyFile" '-DincludeScope=test'
     if ($LASTEXITCODE -ne 0) { throw "$probeId Maven project compile/classpath failed" }
 } finally {
     Pop-Location
@@ -474,7 +404,7 @@ $probeSource = Join-Path $PSScriptRoot "gui/$sourceName.java"
 $compileArgs = Join-Path $output 'javac.args'
 $runArgs = Join-Path $output 'java.args'
 $runClasspath = $output + [IO.Path]::PathSeparator + $classpath
-[IO.File]::WriteAllLines($compileArgs, @('-cp', ('"' + $classpath.Replace('\', '/') + '"'),
+[IO.File]::WriteAllLines($compileArgs, @('-proc:none', '-cp', ('"' + $classpath.Replace('\', '/') + '"'),
     '-d', ('"' + $output.Replace('\', '/') + '"'), ('"' + $probeSource.Replace('\', '/') + '"')))
 [IO.File]::WriteAllLines($runArgs, @('--enable-native-access=ALL-UNNAMED',
     '-cp', ('"' + $runClasspath.Replace('\', '/') + '"'), $probeClass) + $probeArgs)
