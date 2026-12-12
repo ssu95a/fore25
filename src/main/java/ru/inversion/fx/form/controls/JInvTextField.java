@@ -578,6 +578,8 @@ public class JInvTextField extends TextField implements ITextFieldBase, IStateCo
 
     private final class LovValueListener implements InvalidationListener {
         private AbstractLovBase provider;
+        // A bound property may invalidate without changing identity. Track raw changes even while detached.
+        private AbstractLovBase observedProvider = lov.get();
         private long revision;
         private boolean configured;
         private JInvEntityLov<?, ?> ownedGenerated;
@@ -630,6 +632,8 @@ public class JInvTextField extends TextField implements ITextFieldBase, IStateCo
         }
 
         private void providerChanged(AbstractLovBase current) {
+            if (observedProvider == current) return;
+            observedProvider = current;
             revision++;
             if (provider != current) detach();
             if (ownedGenerated != null && ownedGenerated != getLOV()) closeOwnedGenerated();
