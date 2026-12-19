@@ -65,8 +65,9 @@ public final class LiveArrayListEx<E> extends LiveListBase<E> {
     @Override
     public boolean setAll(Collection<? extends E> c) {
         List<E> removed = list;
-        list = (List< E >)g_defaultListFactory.apply(c.size()); //new ArrayList<>(c);
-        list.addAll(c);
+        List<E> replacement = (List<E>) g_defaultListFactory.apply(c.size());
+        replacement.addAll(c);
+        list = replacement;
         fireContentReplacement(removed);
         return true;
     }
@@ -91,9 +92,10 @@ public final class LiveArrayListEx<E> extends LiveListBase<E> {
 
     @Override
     public boolean addAll(int index, Collection<? extends E> c) {
-        list.addAll(index, c);
-        fireRangeInsertion(index, c.size());
-        return false;
+        int before = size();
+        if (!list.addAll(index, c)) return false;
+        fireRangeInsertion(index, size() - before);
+        return true;
     }
 
     @Override
@@ -135,20 +137,7 @@ public final class LiveArrayListEx<E> extends LiveListBase<E> {
 
     @Override
     public boolean removeAll(Collection<?> c) {
-        ListChangeAccumulator<E> acc = new ListChangeAccumulator<E>();
-        for(Object o: c) {
-            int i = list.indexOf(o);
-            if(i != -1) {
-                E removed = list.remove(i);
-                acc.add(ProperLiveList.elemRemoval(i, removed));
-            }
-        }
-        if(acc.isEmpty()) {
-            return false;
-        } else {
-            notifyObservers(acc.fetch());
-            return true;
-        }
+        return filter(c, false);
     }
 
     @SafeVarargs
@@ -159,10 +148,15 @@ public final class LiveArrayListEx<E> extends LiveListBase<E> {
 
     @Override
     public boolean retainAll(Collection<?> c) {
+        return filter(c, true);
+    }
+
+    private boolean filter(Collection<?> c, boolean retain) {
+        Objects.requireNonNull(c);
         ListChangeAccumulator<E> acc = new ListChangeAccumulator<E>();
         for(int i = size() - 1; i >= 0; --i) {
             E elem = list.get(i);
-            if(!c.contains(elem)) {
+            if(c.contains(elem) != retain) {
                 list.remove(i);
                 acc.add(ProperLiveList.elemRemoval(i, elem));
             }
@@ -170,7 +164,11 @@ public final class LiveArrayListEx<E> extends LiveListBase<E> {
         if(acc.isEmpty()) {
             return false;
         } else {
-            notifyObservers(acc.fetch());
+            var change = acc.fetch();
+            if (Platform.isFxApplicationThread())
+                notifyObservers(change);
+            else
+                Platform.runLater(() -> notifyObservers(change));
             return true;
         }
     }
