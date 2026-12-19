@@ -358,19 +358,24 @@ public class TSFXAdapter<P>
     }
 
 
+    private void refreshMarks() {
+        if (!Platform.isFxApplicationThread()) {
+            Platform.runLater(this::refreshMarks);
+        } else if (attached()) {
+            treeTableView.refresh();
+        }
+    }
+
     private boolean insideMarkItem;
 
     /** */
     @Override
     public void markAction( TreeDataSetMarkEvent<P> event )
     {
-        if( !event.isAfter() || insideMarkItem || event.getItem() == null )
+        if( event.getSource() != treeDataSet || !event.isAfter() || insideMarkItem || event.getItem() == null )
             return;
 
-        if( Platform.isFxApplicationThread() )
-            treeTableView.refresh();
-        else
-            Platform.runLater( treeTableView::refresh );
+        refreshMarks();
     }
 
     @SuppressWarnings("unchecked")
@@ -420,10 +425,7 @@ public class TSFXAdapter<P>
             insideMarkItem = false;
         }
 
-        if( Platform.isFxApplicationThread() )
-            treeTableView.refresh();
-        else
-            Platform.runLater( treeTableView::refresh );
+        refreshMarks();
     }
 
     public void markItem  ( TreeItem<P> treeItem ) {

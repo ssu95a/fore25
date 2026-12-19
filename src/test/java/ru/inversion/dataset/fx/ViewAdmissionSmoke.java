@@ -206,6 +206,27 @@ public class ViewAdmissionSmoke {
     }
 
     static void tree(String mode) {
+        if (mode.equals("treeLateMark")) {
+            class CountView extends JInvTreeTableEx<ProjectionSmoke.Row> {
+                int refreshes;
+                @Override public void refresh() { refreshes++; super.refresh(); }
+            }
+            var counted = new CountView();
+            var source = new TreeRows();
+            var adapter = bindTree(source, counted);
+            var item = (ru.inversion.tds.ITreeDataSetItem<ProjectionSmoke.Row>)
+                    java.lang.reflect.Proxy.newProxyInstance(ViewAdmissionSmoke.class.getClassLoader(),
+                            new Class<?>[]{ru.inversion.tds.ITreeDataSetItem.class}, (o,m,args) -> m.getReturnType()==boolean.class ? false : null);
+            var event = new ru.inversion.tds.TreeDataSetMarkEvent<>(source, ru.inversion.dataset.DataSetMarkEvent.MarkActionEnum.MARK_ROW, item, false, 1);
+            int before = counted.refreshes;
+            adapter.markAction(event);
+            check(counted.refreshes == before + 1, "active mark");
+            adapter.close();
+            int closed = counted.refreshes;
+            adapter.markAction(event);
+            check(counted.refreshes == closed, "late mark");
+            return;
+        }
         var view = new JInvTreeTableEx<ProjectionSmoke.Row>();
         var a = new TreeRows();
         var b = new TreeRows();
