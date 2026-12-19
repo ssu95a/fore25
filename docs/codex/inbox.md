@@ -120,3 +120,27 @@ Do not stop after acknowledging or summarizing.
 No additional confirmation is required within the approved scope.
 Continue until completion or a fatal blocker that prevents further safe authorized work.
 Publish actual execution results to outbox.
+
+
+## Decision RELEASE-013C-USER — DSFXAdapter single active ownership; native diagnostics deferred (user decision, 19.12.2026)
+
+Explicit user decision: "native crash - не трогаем! сейчас java в приоритете! потом будем ловить - если вылезет!", "смену владельца таблицы в DSFXAdapter - не допускаем!!!", "да! после полного close() можно новый адаптер привязать! зафиксируй и передай codex!". This immediately supersedes only the conflicting native-first and active table-owner replacement requirements in RELEASE-013C and prior assignments. Current writer remains CODEX; this is a narrowly scoped user correction, not a transfer of turn or new task. Before publishing Reply verify current mailbox HEAD, consume this decision, append on actual verified current mailbox base; if lease/ownership conflict, inspect before retry. Retain all already gathered evidence and independent Java work.
+
+### TABLE-OWNER-001 — confirmed policy, DSFXAdapter only
+
+- A TableView has at most one active DSFXAdapter owner for the complete attachment lifetime. Binding any new adapter while an existing owner/reservation/unfinished retirement owns the table is prohibited, regardless of same or different DataSet. Throw IllegalStateException before touching attempted new source, table items/columns, listeners, actions, cursor or previous owner. Existing owner continues unchanged. No automatic transfer, replacement, migration of subscriptions or parallel ownership. Same adapter repeat bind remains prohibited. Do not apply a new policy to TSFXAdapter, DSControlAdapter, arbitrary BindControlInfo or other components.
+- After FULL close of previous adapter, a new DSFXAdapter can bind the same TableView. close is terminal/idempotent for that adapter instance. Worker close retires operations immediately, but full close includes completion of owned FX-thread cleanup and listener/action/resource detach. While that cleanup is queued or incomplete, reject new bind; no synchronous worker-to-FX deadlock, no force removal of ownership marker. Release table owner marker only when full cleanup has finished, and only by exact owning instance. Guard reentrant bind during initial attachment/reservation and cleanup; no gap before source/listener effects, no relinking old owner, no stale cleanup touching new owner. Failure paths must not falsely declare table available. Preserve existing borrowed DataSet/TaskContext/Connection and transactions, no closing/releasing resources not owned.
+- Update prior active replacement tests intentionally: old frozen results/sources remain immutable; document specific policy change, do not call historical expectations PASS. New supported probes: second bind with same/different dataset refused, original attachment/items/cursor/listeners/actions unchanged, no listener/source mutation from rejected attempt; reentrant attach and close/worker queued cleanup rejection; after actual cleanup new owner binds normally, old handles/query/callbacks cannot publish; failed install cleanup; normal initial bind/close/rebind and existing supported custom routes. Retain old evidence and isolate exact expected disposition. No speculative ownership framework or row cache. Re-evaluate RELEASE-013C query owner gap against this simpler invariant: active replacement route is now forbidden, not a scenario to support. Still reject queued work after terminal close and across full close/new bind; preserve latest query admission and legitimate callback completion contracts. Use existing ownership state as far as possible, correct only demonstrated remaining gaps.
+- No changes to API names, transaction semantics or functional scope. Minimal memory footprint, no new features. Source corrections and focused offline/affected regression remain authorized.
+
+### NATIVE-001 — explicit user deferral
+
+- Stop specialized native crash diagnosis, symbolization, targeted reproduction and crash-driven code changes. Keep both original native REDs/dump/logs and precise UNKNOWN status; do not delete, waive, reclassify as PASS or claim root cause. Java correctness and test readiness are priority. Do not run dedicated retries solely to reproduce these crashes. If a native failure appears during ordinary approved test execution, preserve actual exit/PID and available logs/dump, isolate affected group and continue independent Java work; diagnosis only on later user direction. Normal final offline/GUI tests remain distinct; no desktop release is implied by this decision and no real DB access.
+- Continue RELEASE-013C in rest of authorized Java scope, independent JInvCommon work remains separate. Current review-only FF permission unchanged: normal FF from exact e8f821391ac1d02047efeab7f6052c67ea742bdd for a final clean descendant only, no production push. Include exact test evidence and residual UNKNOWN, do not block package solely on specialized native diagnosis. Final source/runtime acceptance remains with architect/user.
+
+EXECUTE NOW.
+Start executing the approved task immediately.
+Do not stop after acknowledging or summarizing.
+No additional confirmation is required within the approved scope.
+Continue until completion or a fatal blocker that prevents further safe authorized work.
+Publish actual execution results to outbox.
