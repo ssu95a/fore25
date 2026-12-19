@@ -5,6 +5,7 @@ import org.reactfx.Subscription;
 import org.reactfx.collection.ListChangeAccumulator;
 import org.reactfx.collection.LiveListBase;
 import org.reactfx.collection.ProperLiveList;
+import org.reactfx.collection.QuasiListChange;
 import org.reactfx.collection.QuasiListModification;
 
 import java.util.*;
@@ -39,10 +40,27 @@ public final class LiveArrayListEx<E> extends LiveListBase<E> {
     @Override
     public void fireModification( QuasiListModification< ? extends E > mod )
     {
-        if( !Platform.isFxApplicationThread() )
-             Platform.runLater( ()->super.fireModification(mod) );
-        else
-            super.fireModification(mod);
+        publish(mod.asListChange());
+    }
+
+    private boolean publishing;
+
+    boolean isPublishing() {
+        return publishing;
+    }
+
+    private void publish(QuasiListChange<? extends E> change) {
+        if (!Platform.isFxApplicationThread()) {
+            Platform.runLater(() -> publish(change));
+            return;
+        }
+        boolean previous = publishing;
+        publishing = true;
+        try {
+            notifyObservers(change);
+        } finally {
+            publishing = previous;
+        }
     }
 
     @Override
@@ -164,11 +182,7 @@ public final class LiveArrayListEx<E> extends LiveListBase<E> {
         if(acc.isEmpty()) {
             return false;
         } else {
-            var change = acc.fetch();
-            if (Platform.isFxApplicationThread())
-                notifyObservers(change);
-            else
-                Platform.runLater(() -> notifyObservers(change));
+            publish(acc.fetch());
             return true;
         }
     }

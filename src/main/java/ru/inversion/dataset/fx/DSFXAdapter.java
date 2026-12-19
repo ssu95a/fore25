@@ -5,9 +5,11 @@ import ru.inversion.fore.form.action.ForeAction;
 import ru.inversion.fore.form.action.ForeActions;
 
 import javafx.application.Platform;
+import javafx.beans.InvalidationListener;
 import javafx.beans.property.*;
 import javafx.beans.value.ChangeListener;
 import javafx.collections.FXCollections;
+import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
@@ -61,12 +63,10 @@ import ru.inversion.utils.U;
 import ru.inversion.utils.converter.TypeConverter;
 
 import java.util.*;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.*;
 import java.util.stream.Collectors;
 
 import static javafx.scene.control.TableView.UNCONSTRAINED_RESIZE_POLICY;
-import static ru.inversion.dataset.DataSetRowEvent.RowOperationEnum.INSERT;
 import static ru.inversion.dataset.DataSetRowEvent.RowOperationEnum.UPDATE;
 import static ru.inversion.fx.form.AbstractBaseController.FormModeEnum.VM_EDIT;
 import static ru.inversion.fx.form.AbstractBaseController.FormReturnEnum.RET_OK;
@@ -548,12 +548,20 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         final ObservableList<T> ol = (ObservableList)rows;
 
         requireTableOwner();
+        // The selection model may shift the index synchronously between storage
+        // mutation and the DataSet's final cursor. Do not write that shift back.
+        if (!(ol instanceof LiveArrayListEx<?>)) {
+            observedItems = ol;
+            ol.addListener(itemsInvalidated);
+        }
         this.tableView.setItems( ol );
+        if (observedItems != null) ol.addListener(itemsChanged);
         requireTableOwner();
         selectionListener = (observable, oldValue, newValue) -> {
             scrollBinding.selectionRevision++;
             int index = newValue.intValue();
-            if( !insideInSetTableSelection && this.dataSet != null
+            if( !insideInSetTableSelection && !adjustingItems && this.dataSet != null
+                && !(ol instanceof LiveArrayListEx<?> live && live.isPublishing())
                 && index >= 0 && index < this.tableView.getItems().size() )
                 refreshCurrentRow();
         };
@@ -639,6 +647,10 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         }
     }
 
+    private ObservableList<T> observedItems;
+    private boolean adjustingItems;
+    private final InvalidationListener itemsInvalidated = ignored -> adjustingItems = true;
+    private final ListChangeListener<T> itemsChanged = ignored -> adjustingItems = false;
     private javafx.beans.value.ChangeListener<Number> selectionListener;
     private javafx.beans.property.ReadOnlyIntegerProperty selectionIndex;
 
@@ -652,6 +664,11 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             boundFilterToolbar = null;
         }
         if (actionScope != null) actionScope.retire();
+        if (observedItems != null) {
+            observedItems.removeListener(itemsInvalidated);
+            observedItems.removeListener(itemsChanged);
+            observedItems = null;
+        }
         if (selectionIndex != null) {
             selectionIndex.removeListener(selectionListener);
             selectionIndex = null;
@@ -2167,64 +2184,44 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                 progress.begin(0L, totalRowCount, "wait ... ");
 
             if (workerAttachmentRevision != revision) return null;
-            final AtomicBoolean found = new AtomicBoolean(attachment.findRow(startRowIndex, predicate));
-
-            if (workerAttachmentRevision == revision) {
-                IDataSetRowListener<T> rowListener = event -> {
-                    if (event.getRowOperation() == INSERT && !found.get() && workerAttachmentRevision == revision
-                            && attachment.findRow(event.getRowIndex() + 1, predicate)) {
-                        found.set(true);
-                    }
-                };
-                attachment.addRowListener(rowListener);
-                Throwable searchFailure = null;
-                try {
-                    boolean exhausted = false;
-                    while (!found.get() && !progress.isCancelled() && workerAttachmentRevision == revision) {
-                        if (!attachment.swappingData()) {
-                            exhausted = true;
-                            break;
-                        }
-                        if (workerAttachmentRevision != revision) break;
-                        int loaded = attachment.getLoadedRowCount();
-                        if (workerAttachmentRevision != revision) break;
-                        if (totalRowCount < 0L) {
-                            progress.updateMessage(loaded + " ...");
-                        } else {
-                            int displayedCount = attachment.getLoadedRowCount();
-                            if (workerAttachmentRevision != revision) break;
-                            progress.process(loaded, totalRowCount, displayedCount + " из " + totalRowCount);
-                        }
-                    }
-
-                    if (workerAttachmentRevision == revision) {
-                        progress.end("end");
-                    } else if (!exhausted && !found.get()) {
-                        // Прерванный поиск без результата не равнозначен отсутствию записи.
-                        return null;
-                    }
-                } catch (Throwable failure) {
-                    searchFailure = failure;
-                    throw failure;
-                } finally {
-                    try {
-                        attachment.removeRowListener(rowListener);
-                    } catch (RuntimeException | Error cleanupFailure) {
-                        if (searchFailure == null) throw cleanupFailure;
-                        if (searchFailure != cleanupFailure) searchFailure.addSuppressed(cleanupFailure);
-                    }
+            boolean matched = attachment.findRow(startRowIndex, predicate);
+            boolean exhausted = false;
+            while (!matched && workerAttachmentRevision == revision && !progress.isCancelled()) {
+                // INSERT is inline and its index differs between legacy and opt-in readers.
+                // Search only the appended suffix after the entire page has been published.
+                int first = Math.max(startRowIndex, attachment.getLoadedRowCount());
+                if (workerAttachmentRevision != revision) return null;
+                if (!attachment.swappingData()) {
+                    exhausted = true;
+                    break;
                 }
-            } else if (!found.get()) {
+                if (workerAttachmentRevision != revision) return null;
+                int loaded = attachment.getLoadedRowCount();
+                if (workerAttachmentRevision != revision) return null;
+                if (first < loaded && !progress.isCancelled()) {
+                    matched = attachment.findRow(first, predicate);
+                }
+                if (workerAttachmentRevision != revision) break;
+                if (totalRowCount < 0L) {
+                    progress.updateMessage(loaded + " ...");
+                } else {
+                    progress.process(loaded, totalRowCount, loaded + " из " + totalRowCount);
+                }
+            }
+            if (workerAttachmentRevision == revision) {
+                progress.end("end");
+            } else if (!exhausted && !matched) {
                 return null;
             }
 
+            boolean found = matched;
             boolean cancelled = progress.isCancelled();
             Platform.runLater(() -> {
                 if (workerAttachmentRevision == revision && dataSet == attachment)
                     wasCanceled.setValue(cancelled);
                 if (onSearchResult != null) {
-                    onSearchResult.accept(found.get());
-                } else if (!found.get() && workerAttachmentRevision == revision && dataSet == attachment) {
+                    onSearchResult.accept(found);
+                } else if (!found && workerAttachmentRevision == revision && dataSet == attachment) {
                     // Уведомление принадлежит окну, из которого запустили поиск.
                     var scene = tableView.getScene();
                     if (scene != null && scene.getWindow() == owner && owner.isShowing()) {
