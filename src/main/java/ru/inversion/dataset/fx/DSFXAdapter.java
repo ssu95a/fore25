@@ -171,6 +171,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     private final BooleanProperty enableMarkProperty = new SimpleBooleanProperty( this, "enableMark", false );
 
     /** Свойство конца данных, при подкачке. */
+    private volatile Object queryGeneration;
     private volatile long workerAttachmentRevision;
     private final BooleanProperty eof = new SimpleBooleanProperty(false);
 
@@ -408,8 +409,9 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             if (last < 0) return;
             T row = items.get(last);
             long revision = selectionRevision;
+            Object query = queryGeneration;
             Platform.runLater(() -> {
-                if (current(dataSet) && selectionRevision == revision && tableView.getItems() == items
+                if (current(dataSet) && query == queryGeneration && selectionRevision == revision && tableView.getItems() == items
                         && items.size() == last + 1 && items.get(last) == row)
                     tableView.getSelectionModel().selectLast();
             });
@@ -973,6 +975,24 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         getDataSet().removeCurrentRow();
     }
 
+    private Predicate<Object> cellWriteGuard() {
+        if (tableView == null) return null;
+        var owner = new java.lang.ref.WeakReference<>(this);
+        return row -> {
+            var adapter = owner.get();
+            if (adapter == null || !Platform.isFxApplicationThread()) return false;
+            var source = adapter.dataSet;
+            if (source == null || !adapter.ownsProjection()) return false;
+            // Only edits pay for identity validation. Equal rows are not interchangeable.
+            var rows = source.getRows();
+            if (rows == null) return false;
+            for (var item : rows) {
+                if (item == row) return adapter.dataSet == source && adapter.ownsProjection();
+            }
+            return false;
+        };
+    }
+
     /** Привязка столбцов к полям пожо */
     protected void bindColumns( ICellValueChangeListener<T> cellValueChangeListener) throws Exception {
 
@@ -991,6 +1011,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
         final IEntityMetaData<T> entityMetaData = EntityMetadataFactory.getEntityMetaData(classEntity);
 
+        Predicate<Object> writable = cellWriteGuard();
         for( TableColumn<T,?> column : listColumns )
         {
             String idColumn = Controls.getFieldNameFromTableColumn(column);
@@ -1034,7 +1055,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                     column.setCellFactory((index) -> new JInvCheckBoxCellEditor());
                 }
                 column.setCellValueFactory( (param) ->
-                    new StubBooleanObservableValue(pd, cellValueChangeListener).setPojoInstance(((TableColumn.CellDataFeatures) param).getValue()));
+                    new StubBooleanObservableValue(pd, cellValueChangeListener, writable).setPojoInstance(((TableColumn.CellDataFeatures) param).getValue()));
             }
             else
             {
@@ -1050,7 +1071,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                     column.setCellFactory(cellFactory);
 
                 column.setCellValueFactory((param) ->
-                    new StubObservableValue( pd, idColumn, cellValueChangeListener ).setPojoInstance(((TableColumn.CellDataFeatures) param).getValue()));
+                    new StubObservableValue(pd, idColumn, cellValueChangeListener, writable).setPojoInstance(((TableColumn.CellDataFeatures) param).getValue()));
             }
 
         }//end for
@@ -1069,11 +1090,13 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
     }
 
+    private volatile long directSelectionRevision;
     private boolean insideInSetCurrentRow = false;
     private boolean insideInSetTableSelection = false;
 
     /** */
     public void setCurRow(T row) {
+        directSelectionRevision++;
         insideInSetCurrentRow = true;
         try {
             dataSet.setCurrentRow(row);
@@ -1113,7 +1136,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
         if (dataSet == null || e.getSource() != dataSet) return;
         if( !insideInSetCurrentRow ) {
-            positionRow(e.getNewRowIndex(), dataSet, true);
+            positionRow(e.getNewRowIndex(), dataSet, false, e.getNewRow(), directSelectionRevision);
         }
 
         super.navigated(e);
@@ -1273,9 +1296,9 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     }
 
     /** Проверка того при выполнении запроса возможен FullScan большой таблицы */
-    private boolean checkForFullScan() throws DataSetException {
+    private boolean checkForFullScan(IDataSet<T> source, BooleanSupplier current) throws DataSetException {
 
-        if( U.containsNull(tableView, getDataSet()) || !(tableView instanceof JInvTable) || !(getDataSet() instanceof XXIDataSet)) {
+        if( U.containsNull(tableView, source) || !(tableView instanceof JInvTable) || !(source instanceof XXIDataSet)) {
             return true;
         }
 
@@ -1294,7 +1317,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
         if( vc != null ) {
 
-            XXIDataSet xds = (XXIDataSet) getDataSet();
+            XXIDataSet xds = (XXIDataSet) source;
 
             if (xds.checkForFullScan(table.getBigTableName())) {
 
@@ -1302,6 +1325,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                         null,
                         bundle.getString("FULL_SEARCH_OF_DOCS"),
                         bundle.getString("NUM_OF_DOCS"))) {
+                    if (!current.getAsBoolean()) return false;
                     xds.setOrderBy(null);
                 } else {
                     return false;
@@ -1327,6 +1351,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                             java.text.MessageFormat.format(bundle.getString("QUERY_RET_NREC"), new Object[]{recordCount}),
                             clearOrderBy ? bundle.getString("SORT_CANCELED") : "")) {
                         if (clearOrderBy) {
+                            if (!current.getAsBoolean()) return false;
                             xds.setOrderBy(null);
                         }
                     } else // return
@@ -1341,24 +1366,8 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     }
 
     /** Проверка того при выполнении запроса возможен FullScan большой таблицы */
-    private int checkForFullScan( Holder<Integer> recordCount ) throws DataSetException {
-
-        if( U.containsNull( tableView, getDataSet() )
-            ||
-            !isXXI()
-            ||
-            !isJInvTable()
-        )
-            return 0;
-
-        JInvTable table = (JInvTable)tableView;
-
-        if( !table.isBigTableMode() || table.getController() == null )
-            return 0;
-
-        XXIDataSet xds = (XXIDataSet) getDataSet();
-
-        if( xds.checkForFullScan( table.getBigTableName() ) ) {
+    private int checkForFullScan(XXIDataSet xds, String tableName, Holder<Integer> recordCount) throws DataSetException {
+        if (xds.checkForFullScan(tableName)) {
             return 1;
         }
         else
@@ -1385,7 +1394,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     }
 
     /** Предупреждение о FullScan */
-    private void alertFullScan( ViewContext vc, IFormStateListener stateListener, XXIDataSet xds, int value, int recordCount, Runnable run ) {
+    private void alertFullScan( ViewContext vc, IFormStateListener stateListener, XXIDataSet xds, int value, int recordCount, Runnable run, BooleanSupplier current ) {
 
         boolean doRun = false;
 
@@ -1393,6 +1402,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         {
             if( Alerts.yesNo( vc, null, bundle.getString("FULL_SEARCH_OF_DOCS"), bundle.getString("NUM_OF_DOCS") ) )
             {
+                if (!current.getAsBoolean()) return;
                 xds.setOrderBy( null );
                 doRun = true;
             }
@@ -1404,6 +1414,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                     java.text.MessageFormat.format( bundle.getString("QUERY_RET_NREC"), new Object[]{recordCount}),
                     value == 3 ? bundle.getString("SORT_CANCELED") : ""))
             {
+                if (!current.getAsBoolean()) return;
                 if( value == 3 )
                     xds.setOrderBy(null);
 
@@ -1411,7 +1422,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             }
         }
 
-        if( doRun ) {
+        if (doRun && current.getAsBoolean()) {
             new JInvParallelAction( (e)->run.run(), stateListener ).handle();
         }
     }
@@ -1419,88 +1430,86 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     /** */
     public void executeQuery(BiConsumer< Boolean, Throwable> clb, IFormStateListener stateListener, boolean parallel, boolean readAllRecords ) {
 
-        if( getDataSet() == null ) {
+        var source = getDataSet();
+        if (source == null) return;
+        Object generation = new Object();
+        queryGeneration = generation;
+        BooleanSupplier current = () -> queryGeneration == generation && getDataSet() == source;
+        final BiConsumer<Boolean, Throwable> callback = clb != null ? clb : (ok, error) -> {
+            if (!ok && error != null) Platform.runLater(() -> {
+                if (current.getAsBoolean()) JInvErrorService.handleException(null, error);
+            });
+        };
+        final IFormStateListener listener = stateListener != null ? stateListener : ((JInvTable) tableView).getController();
+
+        if (!parallel) {
+            synchronized (DATA_SET_LOCK) {
+                try {
+                    try {
+                        if (!current.getAsBoolean() || !checkForFullScan(source, current) || !current.getAsBoolean()) return;
+                        source.executeQuery(readAllRecords);
+                    } catch (Throwable error) {
+                        if (current.getAsBoolean()) callback.accept(false, error);
+                        return;
+                    }
+                    if (current.getAsBoolean()) callback.accept(true, null);
+                } finally {
+                    if (current.getAsBoolean()) positionRow(0, source, true);
+                }
+            }
             return;
         }
 
-        final BiConsumer< Boolean, Throwable> callBack = (clb == null) ? ( t, th ) -> {
-            if (!t && th != null) {
-                Platform.runLater(() -> JInvErrorService.handleException(null, th));
-            }
-        } : clb;
-
-        final IFormStateListener frmStateListener = stateListener != null ? stateListener : ((JInvTable) tableView).getController();
-
-        Runnable executeRun = new Runnable() {
-            @Override
-            public void run() {
+        getTable().getSelectionModel().clearSelection();
+        if (!current.getAsBoolean()) return;
+        // Capture the UI configuration before dispatching work to the query thread.
+        JInvTable table = tableView instanceof JInvTable jt ? jt : null;
+        boolean scan = source instanceof XXIDataSet && isXXI() && isJInvTable() && table != null && table.isBigTableMode()
+                && table.getController() != null;
+        String tableName = scan ? table.getBigTableName() : null;
+        ViewContext context = scan ? table.getController().getViewContext() : null;
+        Runnable execute = () -> {
+            synchronized (DATA_SET_LOCK) {
+                if (!current.getAsBoolean()) return;
                 try {
-                    getDataSet( ).executeQuery( readAllRecords );
-                    callBack.accept( true, null );
-                } catch( Throwable th ) {
-                    positionRow    ( 0 );
-                    callBack.accept( false, th );
+                    source.executeQuery(readAllRecords);
+                } catch (Throwable error) {
+                    if (current.getAsBoolean()) {
+                        positionRow(0, source, true);
+                        callback.accept(false, error);
+                    }
+                    return;
                 }
+                if (current.getAsBoolean()) callback.accept(true, null);
             }
         };
-
-        if( parallel )
-        {
-
-            // Сбрасываем пометку, перед запросом данных
-            getTable().getSelectionModel().clearSelection();
-
-            new JInvParallelAction( (e)->
-                {
-                    synchronized (DATA_SET_LOCK) {
-
-                        try {
-
-                            final Holder<Integer> recordCount = new Holder<>(0);
-
-                            int value = checkForFullScan( recordCount );
-
-                            if( value > 0 ) {
-
-                                final ViewContext vc = ((JInvTable)getTable()).getController().getViewContext();
-
-                                Platform.runLater (
-                                    ()-> alertFullScan( vc, frmStateListener, (XXIDataSet)getDataSet(), value, recordCount.get(), executeRun )
-                                );
-                            }//end if
-                            else
-                            {
-                                getDataSet( ).executeQuery( readAllRecords );
-                                callBack.accept( true, null );
-                            }
-                        } catch( Throwable th ) {
-                            positionRow    ( 0 );
-                            callBack.accept( false, th );
-                        }
-                    }//end sync
-                }, frmStateListener
-            ).handle();
-        }
-        else
-        {
-            synchronized( DATA_SET_LOCK )
-            {
-                try {
+        new JInvParallelAction(e -> {
+            synchronized (DATA_SET_LOCK) {
+                if (!current.getAsBoolean()) return;
+                if (scan) {
+                    var count = new Holder<Integer>(0);
+                    var xds = (XXIDataSet) source;
+                    final int value;
                     try {
-                        if (!checkForFullScan()) {
-                            return;
+                        value = checkForFullScan(xds, tableName, count);
+                    } catch (Throwable error) {
+                        if (current.getAsBoolean()) {
+                            positionRow(0, source, true);
+                            callback.accept(false, error);
                         }
-                        getDataSet().executeQuery(readAllRecords);
-                    } catch (Throwable th) {
-                        callBack.accept(false, th);
                         return;
                     }
-                    callBack.accept(true, null);
-                } finally {
-                    positionRow(0);
+                    if (value > 0) {
+                        Platform.runLater(() -> {
+                            if (current.getAsBoolean())
+                                alertFullScan(context, listener, xds, value, count.get(), execute, current);
+                        });
+                        return;
+                    }
                 }
+                execute.run();
             }
-        }
+        }, listener).handle();
     }
 
     /** Обновление записи */
@@ -1525,10 +1534,6 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     }
 
     /** Позиционирование текущей записи */
-    private void positionRow( int index ) {
-        positionRow(index, dataSet);
-    }
-
     private void positionRow(int index, IDataSet<T> attachment) {
         positionRow(index, attachment, false);
     }
@@ -1540,10 +1545,21 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     }
 
     private void positionRow(int index, IDataSet<T> attachment, boolean followCursor) {
+        positionRow(index, attachment, followCursor, null, directSelectionRevision);
+    }
+
+    private boolean matchesNavigation(int index, T expected, long revision) {
+        return revision == directSelectionRevision && (expected == null ||
+                (index >= 0 && index < tableView.getItems().size() && tableView.getItems().get(index) == expected));
+    }
+
+    private void positionRow(int index, IDataSet<T> attachment, boolean followCursor, T expected, long revision) {
         if (attachment == null)
             return;
+        Object query = queryGeneration;
         Platform.runLater(() -> {
-            if (dataSet != attachment || !ownsProjection()
+            if (query != queryGeneration || dataSet != attachment || !ownsProjection()
+                    || !matchesNavigation(index, expected, revision)
                     || (followCursor && !currentPosition(attachment, index)))
                 return;
 
@@ -1564,8 +1580,9 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                     tableView.scrollTo(index);
                 }
 
-                if (dataSet != attachment || !ownsProjection()
-                    || (followCursor && !currentPosition(attachment, index))) return;
+                if (query != queryGeneration || dataSet != attachment || !ownsProjection()
+                        || !matchesNavigation(index, expected, revision)
+                        || (followCursor && !currentPosition(attachment, index))) return;
                 if( tableView.getSelectionModel() != null ) {
                     boolean previous = insideInSetTableSelection;
                     insideInSetTableSelection = true;
@@ -1775,6 +1792,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     private void refreshCurrentRow() {
         if (dataSet == null || !ownsProjection()) return;
 
+        directSelectionRevision++;
         insideInSetCurrentRow = true;
 
         try {

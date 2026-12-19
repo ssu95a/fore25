@@ -1,5 +1,6 @@
 package ru.inversion.dataset.fx;
 
+import java.util.function.Predicate;
 import javafx.beans.InvalidationListener;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.value.ChangeListener;
@@ -19,6 +20,13 @@ public class StubObservableValue<P,T> extends SimpleObjectProperty<T> {
     private ICellValueChangeListener<P> cellValueChangeListener;
 	
 	public StubObservableValue( IEntityProperty<P,T> property, String propertyName, ICellValueChangeListener<P> cellValueChangeListener ) {
+        this(property, propertyName, cellValueChangeListener, null);
+    }
+
+    private final Predicate<Object> writable;
+
+    StubObservableValue( IEntityProperty<P,T> property, String propertyName, ICellValueChangeListener<P> cellValueChangeListener, Predicate<Object> writable ) {
+        this.writable = writable;
         this.propertyName = propertyName;
         this.cellValueChangeListener = cellValueChangeListener;
         this.property     = property;
@@ -51,11 +59,12 @@ public class StubObservableValue<P,T> extends SimpleObjectProperty<T> {
 		
         if( pojoInstance != null && property != null ) 
         {
-			T oldVal = property.invokeGetter( pojoInstance );
-			if( U.equals( oldVal, value ) )
+			if (writable != null && !writable.test(pojoInstance)) return;
+            T oldVal = property.invokeGetter( pojoInstance );
+			if (U.equals(oldVal, value) || (writable != null && !writable.test(pojoInstance)))
 				return;
             property.invokeSetter( pojoInstance, value );
-            if( cellValueChangeListener != null )
+            if (cellValueChangeListener != null && (writable == null || writable.test(pojoInstance)))
                 cellValueChangeListener.changed( pojoInstance, propertyName, oldVal, value );
         }   
 	}

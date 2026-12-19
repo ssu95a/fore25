@@ -1,5 +1,6 @@
 package ru.inversion.dataset.fx;
 
+import java.util.function.Predicate;
 import javafx.beans.InvalidationListener;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.value.ChangeListener;
@@ -18,6 +19,13 @@ public class StubBooleanObservableValue<P,T> extends BooleanProperty {
     private final ICellValueChangeListener<P> cellValueChangeListener;
 	
 	public StubBooleanObservableValue( IEntityProperty<P,T> property, ICellValueChangeListener<P> cellValueChangeListener ) {
+        this(property, cellValueChangeListener, null);
+    }
+
+    private final Predicate<Object> writable;
+
+    StubBooleanObservableValue( IEntityProperty<P,T> property, ICellValueChangeListener<P> cellValueChangeListener, Predicate<Object> writable ) {
+        this.writable = writable;
         //super( null, property.getName() );
         this.cellValueChangeListener = cellValueChangeListener;
         this.property                = property;
@@ -65,9 +73,12 @@ public class StubBooleanObservableValue<P,T> extends BooleanProperty {
 	public void set( boolean value ) {
 
         if( pojoInstance != null && property != null ) {
+            if (writable != null && !writable.test(pojoInstance)) return;
+            Boolean old = writable == null ? Boolean.valueOf(!value) : getValue();
+            if (writable != null && (Boolean.valueOf(value).equals(old) || !writable.test(pojoInstance))) return;
             property.invokeSetter( pojoInstance, value );
-            if( cellValueChangeListener != null )
-                cellValueChangeListener.changed( pojoInstance, getName(), !value, value );
+            if (cellValueChangeListener != null && (writable == null || writable.test(pojoInstance)))
+                cellValueChangeListener.changed( pojoInstance, getName(), old, value );
         }
 	}
     @Override
