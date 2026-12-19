@@ -89,7 +89,10 @@ public class ViewAdmissionSmoke {
             var v = new TableView<String>();
             result.complete(v);
             first.bind(a,v);
-            if (mode.equals("cursor")) {
+            if (mode.endsWith("Cursor")) {
+                a.setCurrentRowNum(1);
+                if (mode.equals("lateCursor")) v.getSelectionModel().select(2);
+            } else if (mode.equals("cursor")) {
                 v.itemsProperty().addListener(obs -> v.getSelectionModel().select(1));
                 next.bind(b,v);
             } else if (mode.startsWith("page")) {
@@ -126,6 +129,8 @@ public class ViewAdmissionSmoke {
                 case "active" -> check(signals[0]==1 && first.refreshes==1, "active refresh");
                 case "replace" -> check(signals[0]==0 && first.refreshes==0, "obsolete refresh");
                 case "during" -> check(signals[0]==1 && focused==2 && first.refreshes==0, "focus/execute");
+                case "lateCursor" -> check(a.getCurrentRowNum()==2 && selected==2, "stale navigation");
+                case "liveCursor" -> check(a.getCurrentRowNum()==1 && selected==1, "current navigation");
                 case "cursor" -> check(a.getCurrentRowNum()==0 && selected==1, "old cursor");
                 case "pageActive" -> check(a.swaps==2 && selected==2, "paging");
                 case "pageQueued" -> check(a.swaps==2 && selected==-1, "queued selection");

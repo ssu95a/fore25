@@ -1103,7 +1103,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
         if (dataSet == null || e.getSource() != dataSet) return;
         if( !insideInSetCurrentRow ) {
-            positionRow( e.getNewRowIndex() );
+            positionRow(e.getNewRowIndex(), dataSet, true);
         }
 
         super.navigated(e);
@@ -1117,7 +1117,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         if (event.getSource() != dataSet) return;
 
         if( event.getRowOperation() == UPDATE ) {
-            positionRow( event.getRowIndex() );
+            positionRow(event.getRowIndex(), dataSet, true);
         }
 
         super.rowOperation( event );
@@ -1520,10 +1520,21 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     }
 
     private void positionRow(int index, IDataSet<T> attachment) {
+        positionRow(index, attachment, false);
+    }
+
+    private boolean currentPosition(IDataSet<T> attachment, int index) {
+        return attachment.getCurrentRowNum() == index && index >= 0
+                && index < tableView.getItems().size()
+                && tableView.getItems().get(index) == attachment.getCurrentRow();
+    }
+
+    private void positionRow(int index, IDataSet<T> attachment, boolean followCursor) {
         if (attachment == null)
             return;
         Platform.runLater(() -> {
-            if (dataSet != attachment || !ownsProjection())
+            if (dataSet != attachment || !ownsProjection()
+                    || (followCursor && !currentPosition(attachment, index)))
                 return;
 
             //rowList.refresh();
@@ -1543,7 +1554,8 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                     tableView.scrollTo(index);
                 }
 
-                if (dataSet != attachment || !ownsProjection()) return;
+                if (dataSet != attachment || !ownsProjection()
+                    || (followCursor && !currentPosition(attachment, index))) return;
                 if( tableView.getSelectionModel() != null ) {
                     boolean previous = insideInSetTableSelection;
                     insideInSetTableSelection = true;
