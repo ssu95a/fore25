@@ -92,9 +92,21 @@ public class OrderByManager<T> implements EventHandler<SortEvent<TableView<T>>> 
         return expr;
     }
 
-    /** */
+    private boolean ownsTable(TableView<T> table) {
+        Object owner = table.getProperties().get(DSFXAdapter.PROPERTY_DATA_SET_ADAPTER);
+        return owner == dsAdapter || (owner == null && table.getOnSort() == this);
+    }
+
+    private boolean sorting;
+
     public void sort( ) {
-        internalSort( );
+        if (sorting) return;
+        sorting = true;
+        try {
+            internalSort();
+        } finally {
+            sorting = false;
+        }
     }
 
     /** */
@@ -102,7 +114,9 @@ public class OrderByManager<T> implements EventHandler<SortEvent<TableView<T>>> 
 
         try {
 
-            if ( dsAdapter != null )
+            var source = getDataSet();
+            var table = getTable();
+            if (source != null && table != null && ownsTable(table))
             {
                 String orderBy = getOrderByFromTable();
 
@@ -117,10 +131,12 @@ public class OrderByManager<T> implements EventHandler<SortEvent<TableView<T>>> 
 //                    logger.trace("order by " + null);
                 }
 
+                if (getDataSet() != source || getTable() != table || !ownsTable(table)) return false;
                 dsAdapter.executeQuery();
 
                 Platform.runLater(() -> {
-                    getTable().getSortOrder().stream().findFirst().ifPresent(c -> {
+                    if (getDataSet() != source || getTable() != table || !ownsTable(table)) return;
+                    table.getSortOrder().stream().findFirst().ifPresent(c -> {
                         getTable().scrollToColumn(c);
                     });
                 });
