@@ -1,4 +1,6 @@
 import javafx.application.Platform;
+import ru.inversion.fx.app.BaseApp;
+import ru.inversion.fx.app.service.ViewPrefAppService;
 import javafx.scene.control.*;
 import java.util.concurrent.*;
 import ru.inversion.dataset.*;
@@ -7,6 +9,16 @@ import ru.inversion.fx.form.controls.sortbutton.OrderByManager;
 import static ru.inversion.fx.form.controls.JInvTableColumn.COLUMN_ORDERBY;
 
 public class ReleaseSortSmoke extends DSFXAdapter<String> {
+    private static final class App extends BaseApp {
+        static void install() { g_app = new App(); }
+        @Override public String getAppID() { return "ReleaseSortSmoke"; }
+        @Override public ViewPrefAppService getViewPrefService() {
+            return new ViewPrefAppService() {
+                @Override public Boolean isVectorIcons() { return true; }
+            };
+        }
+    }
+
     final TableView<String> table = new TableView<>();
     int queries, writes;
     String order;
@@ -43,11 +55,24 @@ public class ReleaseSortSmoke extends DSFXAdapter<String> {
         table.getColumns().add(derived);
         table.getSortOrder().add(derived);
         if (queries!=5 || !"NAME DESC".equals(order)) throw new AssertionError("transient "+order);
-        System.out.println("PASS");
+
     }
     public static void main(String[] args) throws Exception {
-        var task=new FutureTask<Void>(() -> {new ReleaseSortSmoke().check();return null;});
+        var failures = new CopyOnWriteArrayList<Throwable>();
+        var task = new FutureTask<Void>(() -> {
+            Thread.currentThread().setUncaughtExceptionHandler((thread,error) -> failures.add(error));
+            App.install();
+            new ReleaseSortSmoke().check();
+            return null;
+        });
         Platform.startup(task);
-        try {task.get(10,TimeUnit.SECONDS);} finally {Platform.exit();}
+        try {
+            task.get(10,TimeUnit.SECONDS);
+            var barrier = new FutureTask<Void>(() -> null);
+            Platform.runLater(barrier);
+            barrier.get(5,TimeUnit.SECONDS);
+            if (!failures.isEmpty()) throw new AssertionError(failures.getFirst());
+            System.out.println("PASS");
+        } finally {Platform.exit();}
     }
 }
