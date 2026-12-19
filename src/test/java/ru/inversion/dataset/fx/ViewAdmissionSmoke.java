@@ -105,6 +105,12 @@ public class ViewAdmissionSmoke {
                 bar.setValue(bar.getMax());
                 try { page(first); } catch (RuntimeException e) { errors.add(e); }
                 if (mode.equals("pageQueued")) next.bind(b,v);
+                if (mode.equals("pageSelection")) v.getSelectionModel().select(1);
+                if (mode.equals("pageABA")) {
+                    v.getSelectionModel().select(1);
+                    v.getSelectionModel().clearSelection();
+                }
+                if (mode.equals("pageRequery")) v.getItems().set(2, new String("a2"));
             } else {
                 first.refreshRow(0);
                 a.executeEvent();
@@ -132,6 +138,8 @@ public class ViewAdmissionSmoke {
                 case "lateCursor" -> check(a.getCurrentRowNum()==2 && selected==2, "stale navigation");
                 case "liveCursor" -> check(a.getCurrentRowNum()==1 && selected==1, "current navigation");
                 case "cursor" -> check(a.getCurrentRowNum()==0 && selected==1, "old cursor");
+                case "pageSelection" -> check(a.swaps==2 && selected==1 && a.getCurrentRowNum()==1, "new selection");
+                case "pageABA", "pageRequery" -> check(a.swaps==2 && selected==-1, "replaced last row");
                 case "pageActive" -> check(a.swaps==2 && selected==2, "paging");
                 case "pageQueued" -> check(a.swaps==2 && selected==-1, "queued selection");
                 case "pageOld", "pageWorker" -> check(a.swaps==0 && selected==-1, "obsolete paging");

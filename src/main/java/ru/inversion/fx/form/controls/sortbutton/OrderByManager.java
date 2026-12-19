@@ -21,6 +21,7 @@ import java.util.stream.Collectors;
 
 import static org.slf4j.LoggerFactory.getLogger;
 import static ru.inversion.fx.form.controls.JInvTableColumn.COLUMN_ORDERBY;
+import static ru.inversion.fx.form.controls.JInvTableColumn.COLUMN_TRANSIENT;
 import static ru.inversion.fx.form.controls.sortbutton.JInvSortButton.SORT_BUTTON;
 import static ru.inversion.fx.form.controls.sortbutton.JInvSortButton.SortStateEnum.NONE;
 
@@ -33,8 +34,6 @@ public class OrderByManager<T> implements EventHandler<SortEvent<TableView<T>>> 
 
     final private DSFXAdapter<T> dsAdapter;
 
-    private boolean active = false;
-
     public OrderByManager( DSFXAdapter<T> dsAdapter ) {
 
         this.dsAdapter = Objects.requireNonNull( dsAdapter, "'dsAdapter' is null");
@@ -46,7 +45,7 @@ public class OrderByManager<T> implements EventHandler<SortEvent<TableView<T>>> 
     /** */
     public void buttonHandle( JInvSortButton bt, boolean shiftDown )
     {
-        final TableColumn tc = bt.toTableColumn();
+        final TableColumn<T, ?> tc = bt.toTableColumn();
         final ObservableList< TableColumn< T, ? > > sortOrder = getTable().getSortOrder();
 
         boolean doSort = false;
@@ -72,10 +71,7 @@ public class OrderByManager<T> implements EventHandler<SortEvent<TableView<T>>> 
                 .filter( (t)->t.getProperties().get(SORT_BUTTON) != null && t != tc )
                      .forEach((t)->((JInvSortButton)t.getProperties().get(SORT_BUTTON)).setSortMode(NONE) );
 
-            active = false;
-            sortOrder.clear();
-
-            sortOrder.add(tc);
+            sortOrder.setAll(java.util.Collections.singletonList(tc));
         }
 
         if( doSort )
@@ -162,14 +158,6 @@ public class OrderByManager<T> implements EventHandler<SortEvent<TableView<T>>> 
     @Override
     public void handle( SortEvent<TableView<T>> event ) {
 
-        if( active ) {
-            active = false;
-            return;
-        }
-
-//        if( !shiftDown )
-//            clearButtons( );
-
         sort();
 
         event.consume();
@@ -201,8 +189,10 @@ public class OrderByManager<T> implements EventHandler<SortEvent<TableView<T>>> 
             {
                 s = (String)tableColumn.getProperties().get( COLUMN_ORDERBY );
 
-                if( S.isNullOrEmpty(s) )
-                    s = Controls.getFieldNameFromTableColumn( tableColumn );;
+                if (S.isNullOrEmpty(s)) {
+                    if (Boolean.TRUE.equals(tableColumn.getProperties().get(COLUMN_TRANSIENT))) return "";
+                    s = Controls.getFieldNameFromTableColumn(tableColumn);
+                }
 
                 st = tableColumn.getSortType();
 

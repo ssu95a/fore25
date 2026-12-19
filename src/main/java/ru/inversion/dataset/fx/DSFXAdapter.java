@@ -400,10 +400,19 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             return source != null && dataSet == source && swappingScrollBinding == this && ownsProjection();
         }
 
-        private void selectLastIfCurrent() {
-            if (current(dataSet)) {
-                tableView.getSelectionModel().selectLast();
-            }
+        private long selectionRevision;
+
+        private void queueLastSelection() {
+            var items = tableView.getItems();
+            int last = items.size() - 1;
+            if (last < 0) return;
+            T row = items.get(last);
+            long revision = selectionRevision;
+            Platform.runLater(() -> {
+                if (current(dataSet) && selectionRevision == revision && tableView.getItems() == items
+                        && items.size() == last + 1 && items.get(last) == row)
+                    tableView.getSelectionModel().selectLast();
+            });
         }
 
         private ScrollBar refresh() {
@@ -488,7 +497,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                     if (!scrollBinding.current(dataSet)) return;
                     eof.set(isEof);
                     if (!isEof && scrollBinding.current(dataSet)) {
-                        Platform.runLater(scrollBinding::selectLastIfCurrent);
+                        scrollBinding.queueLastSelection();
                     }
                 } catch ( DataSetException ex ) {
                     JInvErrorService.handleException( tableView.getScene().getWindow(), ex );
@@ -519,6 +528,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         this.tableView.setItems( ol );
         requireTableOwner();
         selectionListener = (observable, oldValue, newValue) -> {
+            scrollBinding.selectionRevision++;
             int index = newValue.intValue();
             if( !insideInSetTableSelection && this.dataSet != null
                 && index >= 0 && index < this.tableView.getItems().size() )

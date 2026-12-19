@@ -29,6 +29,20 @@ public class ReleaseSortSmoke extends DSFXAdapter<String> {
         if (queries!=1 || writes!=1 || !"ID".equals(order)) throw new AssertionError(queries+"/"+writes+"/"+order);
         manager.sort();
         if (queries!=2 || writes!=2) throw new AssertionError();
+        var button = new ru.inversion.fx.form.controls.sortbutton.JInvSortButton();
+        button.setOrderBy("NAME");
+        button.setSortMode(ru.inversion.fx.form.controls.sortbutton.JInvSortButton.SortStateEnum.ASC);
+        manager.buttonHandle(button,false);
+        if (queries!=3 || writes!=3 || !"NAME".equals(order)) throw new AssertionError(queries+"/"+writes+"/"+order);
+        button.setSortMode(ru.inversion.fx.form.controls.sortbutton.JInvSortButton.SortStateEnum.DESC);
+        manager.buttonHandle(button,false);
+        if (queries!=4 || writes!=4 || !"NAME DESC".equals(order)) throw new AssertionError(queries+"/"+writes+"/"+order);
+        var derived = new TableColumn<String,String>();
+        derived.setId("NOT_SQL");
+        derived.getProperties().put(ru.inversion.fx.form.controls.JInvTableColumn.COLUMN_TRANSIENT, true);
+        table.getColumns().add(derived);
+        table.getSortOrder().add(derived);
+        if (queries!=5 || !"NAME DESC".equals(order)) throw new AssertionError("transient "+order);
         System.out.println("PASS");
     }
     public static void main(String[] args) throws Exception {
