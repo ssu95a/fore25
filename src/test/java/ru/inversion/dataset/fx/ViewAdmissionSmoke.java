@@ -54,9 +54,13 @@ public class ViewAdmissionSmoke {
     }
 
     @SuppressWarnings("unchecked")
-    static void page(Adapter adapter) {
+    static EventHandler<KeyEvent> pageFilter(Adapter adapter) {
         // Invoke the installed filter alone, excluding the skin's default PageDown action.
         var filter = (EventHandler<KeyEvent>) field(adapter, DSFXAdapter.class, "keyPressFilter");
+        return filter;
+    }
+
+    static void page(EventHandler<KeyEvent> filter) {
         filter.handle(new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.PAGE_DOWN, false,false,false,false));
     }
 
@@ -75,6 +79,11 @@ public class ViewAdmissionSmoke {
         var listener = (ChangeListener<Object>) field(binding, binding.getClass(), "refreshListener");
         listener.changed(view.focusedProperty(), false, true);
         return bar;
+    }
+
+    static void rebind(Adapter previous, Adapter next, Rows rows, TableView<String> view) {
+        previous.close();
+        next.bind(rows, view);
     }
 
     static void table(String mode) throws Exception {
@@ -100,17 +109,18 @@ public class ViewAdmissionSmoke {
                 if (mode.equals("lateCursor")) v.getSelectionModel().select(2);
             } else if (mode.equals("cursor")) {
                 v.itemsProperty().addListener(obs -> v.getSelectionModel().select(1));
-                next.bind(b,v);
+                rebind(first, next, b, v);
             } else if (mode.startsWith("page")) {
                 var bar = activate(first,v);
+                var retained = pageFilter(first);
                 if (mode.equals("pageWorker")) {
                     CompletableFuture.runAsync(first::close).orTimeout(4,TimeUnit.SECONDS).join();
                 } else if (mode.equals("pageOld")) {
-                    next.bind(b,v);
+                    rebind(first, next, b, v);
                 }
                 bar.setValue(bar.getMax());
-                try { page(first); } catch (RuntimeException e) { errors.add(e); }
-                if (mode.equals("pageQueued")) next.bind(b,v);
+                try { page(retained); } catch (RuntimeException e) { errors.add(e); }
+                if (mode.equals("pageQueued")) rebind(first, next, b, v);
                 if (mode.equals("pageSelection")) v.getSelectionModel().select(1);
                 if (mode.equals("pageABA")) {
                     v.getSelectionModel().select(1);
@@ -120,11 +130,11 @@ public class ViewAdmissionSmoke {
             } else {
                 first.refreshRow(0);
                 a.executeEvent();
-                if (mode.equals("replace")) next.bind(b,v);
+                if (mode.equals("replace")) rebind(first, next, b, v);
                 v.getItems().addListener((ListChangeListener<String>) change -> {
                     signals[0]++;
                     if (mode.equals("during")) {
-                        next.bind(b,v);
+                        rebind(first, next, b, v);
                         v.getFocusModel().focus(2);
                     }
                 });

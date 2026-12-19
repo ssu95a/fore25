@@ -47,7 +47,10 @@ public class ReleaseHandleSmoke {
             throw new AssertionError("active "+events);
         switch(mode){
             case "close" -> owner.close();
-            case "replace" -> DSFXAdapter.bind(source,view,null,false);
+            case "replace" -> {
+                owner.close();
+                DSFXAdapter.bind(source,view,null,false);
+            }
             case "remove" -> rows.remove(0);
             case "equal" -> rows.set(0,new Row("X"));
             case "reentrant" -> {

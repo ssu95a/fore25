@@ -280,7 +280,10 @@ public class ProjectionSmoke {
                 a.bindTable(rows, view, false);
                 if (mode.equals("installClose")) throw new AssertionError("closed bind succeeded");
                 rows.setCurrentRowNum(1);
-                if (mode.equals("replaceView")) b.bindTable(new Rows(), view, false);
+                if (mode.equals("replaceView")) {
+                    a.close();
+                    b.bindTable(new Rows(), view, false);
+                }
             } catch (IllegalStateException ex) {
                 if (!mode.equals("installClose") || a.getDataSet() != null) throw ex;
             } catch (Exception ex) {

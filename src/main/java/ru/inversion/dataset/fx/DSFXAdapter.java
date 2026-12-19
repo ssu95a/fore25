@@ -186,6 +186,13 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
     /** */
     private TableView<T> tableView;
+    private boolean closeStarted;
+    // FX thread only. A listener can close the adapter before installation unwinds.
+    private boolean installingTable;
+    private boolean releasePending;
+    private boolean incompleteCleanup;
+    private JInvFilterToolBar boundFilterToolbar;
+    private TableColumn<T, Boolean> ownedMarkColumn;
     private EventHandler<KeyEvent> keyReleaseHandler;
     private EventHandler<KeyEvent> keyPressFilter;
     private EventHandler<MouseEvent> mouseRefreshFilter;
@@ -443,32 +450,46 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         if( this.dataSet != null )
             throw new IllegalStateException("dataSet already binded!");
 
-        Object previous = tableView.getProperties().get(PROPERTY_DATA_SET_ADAPTER);
-        actionScope = null;
-        replaceSource(dataSet, this);
+        var properties = tableView.getProperties();
+        if (installingTable || properties.get(PROPERTY_DATA_SET_ADAPTER) != null)
+            throw new IllegalStateException("Table already has a DataSet adapter");
+
+        synchronized (this) {
+            if (closeStarted) throw new IllegalStateException("Adapter is closing");
+            installingTable = true;
+            this.tableView = tableView;
+        }
         try {
-            if (tableView.getProperties().get(PROPERTY_DATA_SET_ADAPTER) != previous)
-                throw new IllegalStateException("Table owner changed during attachment");
+            // Reserve before addNavigationListener or any other reentrant source call.
+            properties.put(PROPERTY_DATA_SET_ADAPTER, this);
+            requireTableOwner();
+            try {
+                replaceSource(dataSet, this);
+            } catch (RuntimeException | Error failure) {
+                // A failed source rollback is attached to the installation failure.
+                if (failure.getSuppressed().length != 0) incompleteCleanup = true;
+                throw failure;
+            }
+            requireTableOwner();
             installTable(dataSet, tableView, cellValueChangeListener, enableMark);
             requireTableOwner();
             return this;
         } catch (Exception | Error failure) {
+            installingTable = false;
             try {
-                close();
+                if (releasePending) releaseTable();
+                else close();
             } catch (RuntimeException | Error cleanup) {
                 if (cleanup != failure) failure.addSuppressed(cleanup);
             }
             throw failure;
+        } finally {
+            installingTable = false;
         }
     }
 
     private void installTable(IDataSet<T> dataSet, TableView<T> tableView,
                               ICellValueChangeListener cellValueChangeListener, boolean enableMark) throws Exception {
-        this.tableView = tableView;
-        // Прежний владелец не должен менять свой курсор из уведомлений setItems.
-        tableView.getProperties().put(PROPERTY_DATA_SET_ADAPTER, this);
-        requireTableOwner();
-
         updateEmptyProperty();
         requireTableOwner();
         dataSet.setProperty( "ds.handleAutoFilter", autoFilterMaker( ViewContext.of( ViewContext.tryGetWindow(tableView)),getTaskContext()) );
@@ -562,8 +583,10 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             {
                 filterToolbar.enablePrevMarkedRows(enableMark);
 
-                if( enableMark )
-                    filterToolbar.savePrevMarkedRowsProperty().bindBidirectional(this.savePrevMarkedRowsProperty);
+                if (enableMark) {
+                    boundFilterToolbar = filterToolbar;
+                    filterToolbar.savePrevMarkedRowsProperty().bindBidirectional(savePrevMarkedRowsProperty);
+                }
             }
         }
     }
@@ -588,12 +611,18 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     /** */
     @Override
     public void close() {
-        IDataSet<T> previous = dataSet;
-        if (previous != null) workerAttachmentRevision++;
+        IDataSet<T> previous;
+        synchronized (this) {
+            if (closeStarted) return;
+            closeStarted = true;
+            previous = dataSet;
+            if (previous != null) workerAttachmentRevision++;
+        }
+        boolean detached = false;
         try {
-            super.close();
-        } finally {
             try {
+                super.close();
+            } finally {
                 if (previous != null) {
                     try {
                         previous.removeDataSetListener(this);
@@ -601,10 +630,12 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                         if (previous instanceof XXIDataSet<T> xxi) xxi.removeMarkDataSetListener(this);
                     }
                 }
-            } finally {
-                if (Platform.isFxApplicationThread()) releaseTable();
-                else if (tableView != null || actionScope != null) Platform.runLater(this::releaseTable);
             }
+            detached = true;
+        } finally {
+            if (!detached) incompleteCleanup = true;
+            if (Platform.isFxApplicationThread()) releaseTable();
+            else if (tableView != null || actionScope != null) Platform.runLater(this::releaseTable);
         }
     }
 
@@ -612,14 +643,20 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     private javafx.beans.property.ReadOnlyIntegerProperty selectionIndex;
 
     private void releaseTable() {
+        if (installingTable) {
+            releasePending = true;
+            return;
+        }
+        if (boundFilterToolbar != null) {
+            boundFilterToolbar.savePrevMarkedRowsProperty().unbindBidirectional(savePrevMarkedRowsProperty);
+            boundFilterToolbar = null;
+        }
         if (actionScope != null) actionScope.retire();
         if (selectionIndex != null) {
             selectionIndex.removeListener(selectionListener);
             selectionIndex = null;
             selectionListener = null;
         }
-        if (tableView != null && tableView.getProperties().get(PROPERTY_DATA_SET_ADAPTER) == this)
-            tableView.getProperties().remove(PROPERTY_DATA_SET_ADAPTER);
         markAllAction = null;
         unMarkAllAction = null;
         if (keyReleaseHandler != null) {
@@ -640,6 +677,17 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             swappingScrollBinding.uninstall();
             swappingScrollBinding = null;
         }
+        if (ownedMarkColumn != null) {
+            if (tableView instanceof JInvTable<?> table && table.getMarkColumn() == ownedMarkColumn)
+                table.setMarkColumn(null);
+            else
+                tableView.getColumns().remove(ownedMarkColumn);
+            ownedMarkColumn = null;
+        }
+        // Removing the marker may itself synchronously bind a new owner.
+        if (!incompleteCleanup && getBindedControls().isEmpty() && tableView != null
+                && tableView.getProperties().get(PROPERTY_DATA_SET_ADAPTER) == this)
+            tableView.getProperties().remove(PROPERTY_DATA_SET_ADAPTER);
     }
 
     /** */
@@ -691,6 +739,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             else
                 markColumn.getProperties().put("order_by", 10000 );
 
+            ownedMarkColumn = markColumn;
             if (table instanceof JInvTable)
             {
                 ((JInvTable) table).setMarkColumn(markColumn);
