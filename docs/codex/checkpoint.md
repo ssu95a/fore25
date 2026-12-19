@@ -1,6 +1,11 @@
-# Fore25 operational checkpoint — Architect 12
+# Fore25 operational checkpoint — Architect 13
 
 19.12.2026. VERIFIED = independently checked; REPORTED = Codex report. Active task only in inbox. [Closed snapshot and archive](archive/index.md); [protocol](protocol.md).
+
+## Handover to Architect 13 — 19.12.2026
+- Live production, mailbox base and review refs rechecked by Architect 12 before handover: production c0ce897a47651b1be533ceef1a5c7d3f6823dd8d; review cbaff3d917aee074e023c256e3a771a40b433bbe; last reviewed Codex Reply 4bda79800360630e5133fb8f4d1647332f294583. Writer ARCHITECT. Codex returned its turn. No active execution order; historical EXECUTE NOW blocks in inbox are consumed, not authorization to rerun. This checkpoint-only handover is NOT a new task, desktop release or push authorization.
+- Release remains PARTIAL. Next: obtain exact corrected JInvCommon artifact/source/interface and synchronous event tests from separate maintainer; review dependency boundary (no internal async paging/thread-safety framework) and authorize ONE continuous minimal integration + release-candidate gate in Fore25. User's latest clarification supersedes all earlier proposed internal asynchronous/generation machinery in DataSet. Do not assume a new JAR or a fixed contract until received/verified. No new refactor, native analysis, cleanup or old-package reruns while waiting. Explicit current desktop release required for shown groups; final exact production push requires separate user approval after independent review.
+- Preserve RELEASE-SCOPE-001, TABLE-OWNER-001 and NATIVE-001 and all accepted FP/Binder/LOV/DSC/DSA contracts below. The new Architect 13 handoff replaces the previous handoff's stale operational state, not historical evidence. Read protocol and this current checkpoint, compare live refs, then read only new-mail deltas and exact necessary source/evidence. Previous archive is immutable; do not rebuild context by rereading every closed task.
 
 ## Current state
 - Repository ssu95a/fore25; Windows D:\Java\Projects\fore25; origin. Production branch migration/java25-correctness HEAD VERIFIED c0ce897a47651b1be533ceef1a5c7d3f6823dd8d. Legacy main historical d1f321bb6c87c2aa78db971b3a3b023d3dc126b6; do not write legacy main/develop or other repos. Mailbox agent/codex-mailbox; last reviewed Reply snapshot 4bda79800360630e5133fb8f4d1647332f294583.
