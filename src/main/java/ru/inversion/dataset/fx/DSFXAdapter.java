@@ -1017,14 +1017,14 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
             if( pd.getType() == Boolean.class )
             {
-                final StubBooleanObservableValue obVal = new StubBooleanObservableValue(pd, cellValueChangeListener);
 
                 if (column instanceof JInvTableColumnBoolean) {
                     column.setCellFactory(JInvCellFactoryProvider.getCellFactory(Boolean.class, column));
                 } else {
                     column.setCellFactory((index) -> new JInvCheckBoxCellEditor());
                 }
-                column.setCellValueFactory( (param) -> obVal.setPojoInstance(((TableColumn.CellDataFeatures) param).getValue()));
+                column.setCellValueFactory( (param) ->
+                    new StubBooleanObservableValue(pd, cellValueChangeListener).setPojoInstance(((TableColumn.CellDataFeatures) param).getValue()));
             }
             else
             {
@@ -1039,8 +1039,8 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                 if( cellFactory != null )
                     column.setCellFactory(cellFactory);
 
-                final StubObservableValue obVal = new StubObservableValue( pd, idColumn, cellValueChangeListener );
-                column.setCellValueFactory((param) -> obVal.setPojoInstance(((TableColumn.CellDataFeatures) param).getValue()));
+                column.setCellValueFactory((param) ->
+                    new StubObservableValue( pd, idColumn, cellValueChangeListener ).setPojoInstance(((TableColumn.CellDataFeatures) param).getValue()));
             }
 
         }//end for
@@ -1831,8 +1831,8 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                 column.setCellFactory(cellFactory);
             }
 
-            final StubCallbackValue<T> obVal = new StubCallbackValue<>(callback);
-            column.setCellValueFactory((param) -> obVal.setPojoInstance((T) ((TableColumn.CellDataFeatures) param).getValue()));
+            column.setCellValueFactory((param) ->
+                    new StubCallbackValue<T>(callback).setPojoInstance((T) ((TableColumn.CellDataFeatures) param).getValue()));
             column.setVisible(false);
 
             tableView.getColumns().add(column);

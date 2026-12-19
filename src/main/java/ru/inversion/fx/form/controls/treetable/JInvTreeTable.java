@@ -173,8 +173,8 @@ public class JInvTreeTable<Z> extends TreeTableView<Z> implements IJInvControl {
                 column.getProperties().put(COLUMN_TRANSIENT, Boolean.TRUE);
             }
 
-            final StubObservableValue obVal = new StubObservableValue(pd, idColumn, null);
-            column.setCellValueFactory((Object param) -> obVal.setPojoInstance(((JInvTreeTableColumn.CellDataFeatures) param).getValue().getValue()));
+            column.setCellValueFactory((Object param) ->
+                    new StubObservableValue(pd, idColumn, null).setPojoInstance(((JInvTreeTableColumn.CellDataFeatures) param).getValue().getValue()));
 
         }
 
