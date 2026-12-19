@@ -94,55 +94,48 @@ public class OrderByManager<T> implements EventHandler<SortEvent<TableView<T>>> 
     }
 
     private boolean sorting;
+    private boolean sortRequested;
 
-    public void sort( ) {
-        if (sorting) return;
+    public void sort() {
+        if (sorting) {
+            sortRequested = true;
+            return;
+        }
+        var table = getTable();
+        var source = getDataSet();
+        if (source == null || table == null || !ownsTable(table)) return;
         sorting = true;
         try {
-            internalSort();
+            // Coalesce synchronous sort events into the latest effective SQL order.
+            // A callback that keeps changing its own order must not spin the FX thread.
+            String order = getOrderByFromTable();
+            for (int pass = 0; pass < 2; pass++) {
+                sortRequested = false;
+                source.setOrderBy(order.isEmpty() ? null : order);
+                if (getDataSet() != source || getTable() != table || !ownsTable(table)) return;
+                String next = sortRequested ? getOrderByFromTable() : order;
+                if (order.equals(next)) {
+                    sortRequested = false;
+                    dsAdapter.executeQuery();
+                    if (getDataSet() != source || getTable() != table || !ownsTable(table)) return;
+                    next = sortRequested ? getOrderByFromTable() : order;
+                    if (order.equals(next)) {
+                        Platform.runLater(() -> {
+                            if (getDataSet() == source && getTable() == table && ownsTable(table))
+                                table.getSortOrder().stream().findFirst().ifPresent(table::scrollToColumn);
+                        });
+                        return;
+                    }
+                }
+                order = next;
+            }
+            throw new IllegalStateException("Sort order did not stabilize during query dispatch");
+        } catch (Throwable ex) {
+            JInvErrorService.handleException(table.getScene() == null ? null : table.getScene().getWindow(), ex);
         } finally {
             sorting = false;
+            sortRequested = false;
         }
-    }
-
-    /** */
-    private boolean internalSort( ) {
-
-        try {
-
-            var source = getDataSet();
-            var table = getTable();
-            if (source != null && table != null && ownsTable(table))
-            {
-                String orderBy = getOrderByFromTable();
-
-                if( orderBy.length() > 0 )
-                {
-                    getDataSet().setOrderBy( orderBy );
-//                    logger.trace("order by " + orderBy);
-                }
-                else
-                {
-                    getDataSet().setOrderBy( null );
-//                    logger.trace("order by " + null);
-                }
-
-                if (getDataSet() != source || getTable() != table || !ownsTable(table)) return false;
-                dsAdapter.executeQuery();
-
-                Platform.runLater(() -> {
-                    if (getDataSet() != source || getTable() != table || !ownsTable(table)) return;
-                    table.getSortOrder().stream().findFirst().ifPresent(c -> {
-                        getTable().scrollToColumn(c);
-                    });
-                });
-
-                return true;
-            }
-        } catch ( Throwable ex ) {
-            JInvErrorService.handleException( getTable().getScene().getWindow(), ex );
-        }
-        return false;
     }
 
     /** */
