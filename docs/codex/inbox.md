@@ -200,3 +200,20 @@ Do not stop after acknowledging or summarizing.
 No additional confirmation is required within the approved scope.
 Continue until completion or a fatal blocker that prevents further safe authorized work.
 Publish actual execution results to outbox.
+
+
+## Decision INTEGRATION-012-PUBLISH — exact combined production publication (Architect 12)
+
+19.12.2026. User explicitly authorized "Production push!" in response to the exact candidate approval request. Independent combined review CLOSED / ACCEPTED FOR PUBLICATION at checkpoint 289beb23aec59b2dc710bae40fd06afb8997cccb; mailbox writer ARCHITECT -> CODEX for this decision. Live production HEAD independently VERIFIED 5db16c29c60fdb3ab68f8d370faffa3b81cc13d9 before decision. Combined candidate is local (not yet a GitHub commit object accessible through connector).
+
+- Repository ssu95a/fore25, main Windows worktree D:\Java\Projects\fore25, origin, branch migration/java25-correctness. Authorize ONLY exact reviewed merge commit c0ce897a47651b1be533ceef1a5c7d3f6823dd8d. Expected tree 0abcd798c02763af8425c1bb5bb3e04f892885e9; exact ordered parents 5db16c29c60fdb3ab68f8d370faffa3b81cc13d9 then 746da3366c0dddff24d894d6adb1934ffd2e8503. Expected merge base 5d692d04351c8ffd67d9d47988cc17f3800a77a5. Expected publication FF +11/-0 from published LOV. No re-creation, amend, rebase, squash, cherry-pick or force.
+- Before push independently inspect live origin identity/refs, actual local HEAD and branch, exact actual commit/tree/parents, both parent chains (8 LOV and 10 DSC sole-parent commits from base), ancestry and rev-list --left-right --count from expected published LOV to candidate, main worktree clean tracked/index, DSC worktree at exact second parent with clean tracked/index, retained combined evidence and source/tree identity. Preserve untracked and historical evidence, including target/integration-012 and both worktrees. If any mismatch, ownership conflict, unexpected remote change or missing required object/evidence, STOP publication and report actual state; no repair by rewriting history or changing candidate. If exact authorized publication already occurred, verify and report, no redundant push.
+- Only permitted production write: git push origin c0ce897a47651b1be533ceef1a5c7d3f6823dd8d:refs/heads/migration/java25-correctness (ordinary non-force FF). Expected remote before 5db16c29c60fdb3ab68f8d370faffa3b81cc13d9, after c0ce897a47651b1be533ceef1a5c7d3f6823dd8d. Verify actual exit, live remote SHA, exact ordered parents/tree, +11/-0 ancestry and main tracked clean/aligned. Reject or ambiguity: STOP publication, inspect only, no blind retry. No other ref publication or source edits.
+- Publish compact actual Reply with command outcome/exit, before/after live remote refs, actual candidate tree/ordered parents, chain/count and clean worktree checks, retained evidence, residual UNKNOWNs (no independent architect JVM execution, real DB/DAO/native operator/customer FXML/external consumers), return writer turn. Existing accepted strict GUI80 77/80 with three exact dispositions remains unchanged; do not relabel 80/80. No extra GUI runs, cleanup, branch deletion, rotation, DSA implementation or new scope authorized by this decision. RELEASE-SCOPE-001 remains in force. Exact push authorization exhausted upon successful publication.
+
+EXECUTE NOW.
+Start executing the approved task immediately.
+Do not stop after acknowledging or summarizing.
+No additional confirmation is required within the approved scope.
+Continue until completion or a fatal blocker that prevents further safe authorized work.
+Publish actual execution results to outbox.
