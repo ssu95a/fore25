@@ -213,6 +213,70 @@ public class ViewAdmissionSmoke {
                 .markMode(TSFXAdapter.ItemMarkMode.NONE).bind();
     }
 
+    static Runnable treeSdi() {
+        var source = new SQLTreeDataSet<ProjectionSmoke.Row>(ProjectionSmoke.Row.class) {
+            int registrations;
+            @Override public void addNavigationListener(ITreeDataSetNavigationListener<ProjectionSmoke.Row> l) {
+                super.addNavigationListener(l);
+                registrations++;
+            }
+            @Override public void removeNavigationListener(ITreeDataSetNavigationListener<ProjectionSmoke.Row> l) {
+                super.removeNavigationListener(l);
+                registrations--;
+            }
+            @Override protected ITreeDataSetItemFactory getItemFactory() {
+                return new ITreeDataSetItemFactory() {
+                    public <P> ITreeDataSetItem<P> createItem(ITreeDataSetItem<P> parent, P value) {
+                        throw new UnsupportedOperationException();
+                    }
+                    public <P> ITreeDataSetItem<P> createRootItem(ITreeDataSet<P> ds, P value) {
+                        return new TreeViewItemAdapter<>(ds, value);
+                    }
+                };
+            }
+        };
+        source.createRoot(new ProjectionSmoke.Row(), new ProjectionSmoke.Row());
+        var left = (TreeViewItemAdapter<ProjectionSmoke.Row>) source.getRootList().getFirst();
+        var right = (TreeViewItemAdapter<ProjectionSmoke.Row>) source.getRootList().getLast();
+        var view = new JInvTreeTableEx<ProjectionSmoke.Row>();
+        var adapter = TSFXAdapter.<ProjectionSmoke.Row>newBuilder().treeTable(view).treeDataSet(source)
+                .markMode(TSFXAdapter.ItemMarkMode.NONE).bind();
+        view.getRoot().getChildren().addAll(List.of(left, right));
+        view.getRoot().setExpanded(true);
+        source.setCurrentItem(left);
+        int before = source.registrations;
+        try (var form = ru.inversion.fore.form.action.SdiMiniController.forTree(adapter)) {
+            int[] checks = {0}, writes = {0};
+            var save = form.bind("save", "Save", true, () -> {
+                if (++checks[0] == 1) {
+                    source.setCurrentItem(right);
+                    source.setCurrentItem(left);
+                }
+                return true;
+            }, item -> {
+                check(item == left, "noncurrent tree write");
+                writes[0]++;
+            });
+            save.handle(new javafx.event.ActionEvent());
+            check(writes[0] == 0 && source.registrations == before, "tree ABA");
+            save.handle(new javafx.event.ActionEvent());
+            check(writes[0] == 1 && source.registrations == before, "tree positive");
+        }
+        int[] stale = {0};
+        ITreeDataSetNavigationListener<ProjectionSmoke.Row> watcher = event -> stale[0]++;
+        source.addNavigationListener(watcher);
+        return () -> {
+            try {
+                check(view.getRoot().isExpanded() && view.getSelectionModel().getSelectedItem() == left, "tree selection");
+                check(source.getCurrentItem() == left && stale[0] == 0, "queued stale navigation " + stale[0]);
+            } finally {
+                source.removeNavigationListener(watcher);
+                adapter.close();
+            }
+            check(source.registrations == 0, "tree listener leak");
+        };
+    }
+
     static void tree(String mode) {
         if (mode.equals("treeLateMark")) {
             class CountView extends JInvTreeTableEx<ProjectionSmoke.Row> {
@@ -289,7 +353,11 @@ public class ViewAdmissionSmoke {
             Thread.currentThread().setUncaughtExceptionHandler((thread,error) -> uncaught.add(error));
         });
         try {
-            if (args[0].startsWith("tree")) fx(() -> tree(args[0]));
+            if (args[0].equals("treeSdi")) {
+                var after = new CompletableFuture<Runnable>();
+                fx(() -> after.complete(treeSdi()));
+                fx(after.join());
+            } else if (args[0].startsWith("tree")) fx(() -> tree(args[0]));
             else table(args[0]);
             check(uncaught.isEmpty(), uncaught.toString());
             System.out.println("PASS "+args[0]);

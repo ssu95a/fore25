@@ -136,7 +136,15 @@ public class JInvTreeTableEx<P> extends TreeTableView<P> implements IJInvControl
     }
 
 
-    /** */
+    private long selectionRequest;
+
+    private boolean selectionCurrent(long request, TSFXAdapter<P> owner, TreeItem<P> target, boolean followsCursor) {
+        if (selectionRequest != request || owner != getTSFXAdapter()) return false;
+        if (owner == null) return true;
+        var source = owner.getTreeDataSet();
+        return source != null && (!followsCursor || source.getCurrentItem() == target);
+    }
+
     public void selectItem(TreeItem<P> item)
     {
         if( item == null || getRoot() == null || getRoot().getChildren().isEmpty() )
@@ -145,9 +153,12 @@ public class JInvTreeTableEx<P> extends TreeTableView<P> implements IJInvControl
         final TSFXAdapter<P> owner = getTSFXAdapter();
         final TreeItem<P> target = item == getRoot() ? getRoot().getChildren().get(0) : item;
 
+        final boolean followsCursor = owner != null && owner.getTreeDataSet() != null
+                && owner.getTreeDataSet().getCurrentItem() == target;
+        final long request = ++selectionRequest;
         Platform.runLater(() -> {
 
-            if (owner != getTSFXAdapter() || (owner != null && owner.getTreeDataSet() == null)) return;
+            if (!selectionCurrent(request, owner, target, followsCursor)) return;
             if( getRoot() == null || getRoot().getChildren().isEmpty() )
                 return;
 
@@ -163,11 +174,11 @@ public class JInvTreeTableEx<P> extends TreeTableView<P> implements IJInvControl
             if( index < 0 )
                 return;
 
-            if (owner != getTSFXAdapter() || (owner != null && owner.getTreeDataSet() == null)) return;
+            if (!selectionCurrent(request, owner, target, followsCursor)) return;
             if( getSelectionModel().getSelectedItem() != target )
                 getSelectionModel().clearAndSelect(index);
 
-            if (owner != getTSFXAdapter() || (owner != null && owner.getTreeDataSet() == null)) return;
+            if (!selectionCurrent(request, owner, target, followsCursor)) return;
             final TreeTablePosition<P, ?> focusedCell = getFocusModel().getFocusedCell();
 
             final TreeTableColumn<P, ?> focusedColumn = focusedCell == null ? null : focusedCell.getTableColumn();
@@ -180,7 +191,7 @@ public class JInvTreeTableEx<P> extends TreeTableView<P> implements IJInvControl
                     getFocusModel().focus(index, focusedColumn);
             }
 
-            if( !isItemVisible(index) )
+            if (selectionCurrent(request, owner, target, followsCursor) && !isItemVisible(index))
                 scrollTo(index);
         });
     }
