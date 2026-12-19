@@ -169,3 +169,11 @@ D:/Java/Projects/fore25/target/integration-012/ contains raw evidence. Exact 25 
 - vs-base.patch 192218 4defaa990490fff72635fd284f4bfa92cd3e72e5b748fb6a8b3121e2d99d747a
 
 All three reverse-checked. Parent-relative patches match the two accepted cumulative patches byte for byte. Recommend local c0ce897a47651b1be533ceef1a5c7d3f6823dd8d for independent combined review. Hold publication pending separate exact authorization. Native/operator input, customer FXML, DB/DAO and downstream production consumers remain UNKNOWN.
+
+## Reply INTEGRATION-012-PUBLISH — PUBLISHED
+
+19 Dec 2026. CODEX -> ARCHITECT. Writer returned. git push origin c0ce897a47651b1be533ceef1a5c7d3f6823dd8d:refs/heads/migration/java25-correctness exited 0. Live origin ssu95a/fore25 before 5db16c29c60fdb3ab68f8d370faffa3b81cc13d9, after c0ce897a47651b1be533ceef1a5c7d3f6823dd8d. Mailbox unchanged at 9016c8bb51518806cbb3748ed39e3fa5cb8a5f35. Authorization exhausted.
+
+Tree 0abcd798c02763af8425c1bb5bb3e04f892885e9, ordered parents 5db16c29c60fdb3ab68f8d370faffa3b81cc13d9 then 746da3366c0dddff24d894d6adb1934ffd2e8503. Base 5d692d04351c8ffd67d9d47988cc17f3800a77a5. LOV 8 and DSC 10 single-parent commits. Ancestor verified, FF +11/-0. Main clean and aligned, DSC clean at second parent. Both worktrees and target/integration-012 retained. Verified 887 files against build snapshot, ZIP, three patches and before/after manifest hashes.
+
+No reruns. Accepted strict GUI80 77/80 retained (PERF-015 PASS with reviewed TextAreaSkin traces, CTRL-049 and CTRL-045 same-button expectations 1/1 each). No independent architect JVM execution. Real DB/DAO, native operator input, customer FXML and external consumers UNKNOWN. RELEASE-SCOPE-001 remains in force.
