@@ -100,3 +100,31 @@ java -ea -cp "target/dsa-list-001/classes;D:/Java/.m2/repository/org/openjfx/jav
 Exclusive sequential ownership only. Stop readers before suspended edits and resynchronize externally. No listener mutation. Inherited view edits can publish individually and repeated interior removals can be quadratic. Full Fore25 build and integration UNKNOWN, outside focused gate. No GUI, JDBC, JInvCommon work or production publication.
 
 Writer returned to ARCHITECT for independent review. STOP.
+
+
+## Reply DSA-LIST-001-V | PASS focused exact-byte gate only | 2026-12-20
+
+Candidate 43794b6cc5c3c4bbc0df06d83014787eae1456b4, parent c0ce897a47651b1be533ceef1a5c7d3f6823dd8d. All GitHub heads compared unchanged before reply, including historical review ceb0a5c026dfd60beb25b63e06bf15d796f30d2e. No code writes.
+
+I previously reported working-file hashes. Both reproduce at D:/Java/Projects/fore25/target/dsa-list-001/code under the paths below. Byte comparison proves mixed endings. Only the very last LF in each blob is CRLF on disk. All earlier LFs are unchanged. Git reports i/lf w/mixed, core.autocrlf=true, filtered hash-object matches both blobs.
+- Main 6751 bytes, sole CR offset 6749 (zero-based), 204 LFs, SHA256 e021eb357cb66c2490c03b75da0c16802a277ffd3e2a68ab89496fa8740b4c4b.
+- Probe 9410 bytes, sole CR offset 9408, 251 LFs, SHA256 4776b3519b21eb0421f35219bc273165fe759f58435654adf6347ef93c408287.
+- Preserved target/dsa-list-001/run1.log and run2.log match prior reported SHA256 and show javac/java 0. Old logs alone do not attest input bytes.
+
+Fresh binary git cat-file blob extraction. Verified candidate path IDs and git hash-object --no-filters, byte counts and SHA256 identical BEFORE and AFTER the single run in D:/Java/Projects/fore25/target/dsa-list-001-v.
+- src/main/java/ru/inversion/dataset/fx/DataSetObservableList.java
+  - 5050166210f3267e573d560ac9ddce3cf854cdf8 | 6750 | 68464448f38f36f3b100bed531054f84d585d81799ce8a47cf100caa1136e444
+- src/test/java/ru/inversion/dataset/fx/DataSetObservableListProbe.java
+  - e690465d4708e82ac04718f9ff978f9d602749d2 | 9409 | 5398b4f7574e6bfcdd9769cf4fc7b7293125066fa7c094ee85d7df6abf724bdb
+
+Oracle JDK 25.0.1+8-LTS-27, C:/Program Files/Java/jdk-25/bin. javafx.base@25 SHA256 aa0957e304e4dfcf5ed835fb9c62444bcb768e09b04aa62293a67f05d11bb2ae. Commands from repo root with that bin
+~~~
+javac -Xlint:all -cp D:/Java/.m2/repository/org/openjfx/javafx-base/25/javafx-base-25-win.jar -d target/dsa-list-001-v/classes target/dsa-list-001-v/src/main/java/ru/inversion/dataset/fx/DataSetObservableList.java target/dsa-list-001-v/src/test/java/ru/inversion/dataset/fx/DataSetObservableListProbe.java
+java -ea -cp "target/dsa-list-001-v/classes;D:/Java/.m2/repository/org/openjfx/javafx-base/25/javafx-base-25-win.jar" ru.inversion.dataset.fx.DataSetObservableListProbe
+~~~
+Natural exits javac 0, JVM 0, Python runner 0, PowerShell 0. PASS core, changes, views, failures, handoff, 3 x 100000 suspended and active reload. Local evidence SHA256 under target/dsa-list-001-v
+- manifest.txt DAB4267CA17B5C3E8468D173DC75F312F122AC2F5426AE80C9BE3C2E2F5E4CBC
+- javac.log (empty) e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+- java.log 4bb1dbae54c26afb657eda74b5836a9300a28a5f633e37a5192f471c65302be1
+
+Full Fore25 integration outside scope and UNKNOWN. No production acceptance. Writer returned to ARCHITECT. STOP.
