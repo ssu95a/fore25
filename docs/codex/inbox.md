@@ -218,3 +218,23 @@ Do not stop after acknowledging or summarizing.
 No additional confirmation is required within the approved scope.
 Continue until completion or a fatal blocker that prevents further safe authorized work.
 Publish actual execution results to outbox.
+
+
+## Task DSA-LIST-001-V — reconcile source provenance and rerun exact candidate (Architect 13, 20.12.2026)
+
+User explicitly authorized this narrow evidence-only continuation. Writer CODEX on publication. Previous task DSA-LIST-001 completed REPORTED focused PASS, static review source direction consistent; acceptance held solely for source/test provenance mismatch. No implementation changes, optimization, broader release or integration work authorized.
+
+- Exact immutable review candidate ai/dataset-observable-list-review 43794b6cc5c3c4bbc0df06d83014787eae1456b4 (production parent c0ce897a47651b1be533ceef1a5c7d3f6823dd8d). Historical review ceb0a5c026dfd60beb25b63e06bf15d796f30d2e unchanged. Do not write ANY code refs or source/test files in existing worktrees; no JInvCommon work, corporate access, POM/dependency change, GUI/DB, reset/clean/stash or unrelated tests. Prior logs/classes/evidence preserved, new separate evidence directory.
+- Architect independently verified exact Git blob bytes using SHA1 object identity and SHA256:
+  - src/main/java/ru/inversion/dataset/fx/DataSetObservableList.java: blob 5050166210f3267e573d560ac9ddce3cf854cdf8; 6750 bytes; SHA256 68464448f38f36f3b100bed531054f84d585d81799ce8a47cf100caa1136e444. Reply REPORTED e021eb357cb66c2490c03b75da0c16802a277ffd3e2a68ab89496fa8740b4c4b.
+  - src/test/java/ru/inversion/dataset/fx/DataSetObservableListProbe.java: blob e690465d4708e82ac04718f9ff978f9d602749d2; 9409 bytes; SHA256 5398b4f7574e6bfcdd9769cf4fc7b7293125066fa7c094ee85d7df6abf724bdb. Reply REPORTED 4776b3519b21eb0421f35219bc273165fe759f58435654adf6347ef93c408287. LF/CRLF, BOM and final newline variants do not explain. Root cause UNKNOWN.
+- First reconcile both reported hashes against the precise previously compiled source paths (incl target/dsa-list-001/code), actual logs, worktree files and git blob bytes. Determine cause only if evidenced; otherwise state UNKNOWN. Do not alter or overwrite previous evidence.
+- Materialize the two immutable candidate blobs into a fresh isolated evidence directory using binary-safe extraction (for example git cat-file blob via binary stdout; avoid Windows PowerShell text redirection/normalization). Prove git hash-object --no-filters and SHA256/byte counts of those two test input files BEFORE and AFTER a fresh stage-free javac/JavaFX 25 probe run. Both must match the verified Git blobs above. Compile exactly these two files using JDK25 and existing FX25 base jar, output separate fresh classes directory; run the unchanged DataSetObservableListProbe with assertions enabled, record actual natural compiler/JVM/runner exits, command lines, JDK/FX versions and FX jar hash, raw logs/hashes. No source fixes or retries to green; genuine discrepancy/failure remains a blocker.
+- Verify all code branches remain at pretask SHAs and no unrelated files touched. Clarify in append-only Reply DSA-LIST-001-V actual verified input hashes, old discrepancy/root cause (or UNKNOWN), exact candidate/probe results and exit/evidence provenance. If exact-byte gate passes report PASS focused only, otherwise PARTIAL/STOP with specifics; full Fore25 integration still outside scope. Return writer ARCHITECT. Mailbox reply only; no code pushes, merge or production acceptance.
+
+EXECUTE NOW.
+Start executing the approved task immediately.
+Do not stop after acknowledging or summarizing.
+No additional confirmation is required within the approved scope.
+Continue until completion or a fatal blocker that prevents further safe authorized work.
+Publish actual execution results to outbox.
