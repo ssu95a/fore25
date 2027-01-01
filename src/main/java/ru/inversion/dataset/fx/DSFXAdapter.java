@@ -362,6 +362,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
             double value = Double.isNaN(bar.getValue()) ? bar.getMax() : bar.getValue();
             if (bar.getMax() - value < 1.1 * bar.getVisibleAmount()) {
+                if (triggerPage()) return;
                 synchronized (DATA_SET_LOCK) {
                     try {
                         if (!current(source)) return;
@@ -489,6 +490,10 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             if (!scrollBinding.current(dataSet)) return;
             ScrollBar vsb = scrollBinding.refresh();
             if ( event.getCode() == KeyCode.PAGE_DOWN && vsb != null && vsb.getValue() >= vsb.getMax() ) {
+                if (triggerPage()) {
+                    event.consume();
+                    return;
+                }
                 try {
 //            logger.info( " -- SWAPPING on PGDN --" );
                     if (!scrollBinding.current(dataSet)) return;
@@ -639,6 +644,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     private javafx.beans.property.ReadOnlyIntegerProperty selectionIndex;
 
     private void releaseTable() {
+        paging = null;
         if (toolbarMarks != null) {
             toolbarMarks.unbindBidirectional(savePrevMarkedRowsProperty);
             toolbarMarks = null;
@@ -1370,28 +1376,64 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         return true;
     }
 
+    private record Paging(IFormStateListener form, Consumer<Throwable> completion) {}
+    private Paging paging;
+
+    /** Same exclusive reader and read-only form contract as executeJInvQuery, until close. */
+    synchronized boolean enableExclusivePaging(IFormStateListener form, Consumer<Throwable> completion) {
+        if (!Platform.isFxApplicationThread()) throw new IllegalStateException("FX thread required");
+        if (paging != null || completion == null || !(dataSet instanceof ISQLDataSet)
+                || availableRows(form, true) == null) return false;
+        paging = new Paging(form, completion);
+        workerAttachmentRevision++;
+        return true;
+    }
+
+    // Once opted in, even a refused trigger must never fall through to synchronous reading.
+    private boolean triggerPage() {
+        Paging request = paging;
+        if (request == null) return false;
+        if (!eof.get()) startQuery(request.form(), true, false, request.completion(), true);
+        return true;
+    }
+
+    void submitPage(Runnable job) {
+        ru.inversion.fx.app.ThreadPoolManager.getInstance().fixedExecutor().execute(job);
+    }
+
+    private DataSetObservableList<T> availableRows(IFormStateListener form, boolean jinv) {
+        if (installingTable || query != null || dataSet == null || tableView == null || !ownsProjection()
+                || (jinv ? !supportsJInvQuery() : tableView instanceof JInvTable<?> || !controlList.isEmpty())
+                || isEnableMark() || tableView.isEditable()
+                || tableView.itemsProperty().isBound() || tableView.getSelectionModel() == null
+                || tableView.getSelectionModel().selectedIndexProperty() != selectionIndex
+                || form == null || form.getFormWait() == null || form.getState() != StateEnum.ACTIVE
+                || !(tableView.getItems() instanceof DataSetObservableList<T> rows)
+                || rows.isSuspended() || rows.isPublishing() || dataSet.getRows() != rows)
+            return null;
+        return rows;
+    }
+
     private boolean startQuery(IFormStateListener form, boolean jinv, boolean readAllRecords,
                                Consumer<Throwable> completion) {
+        return startQuery(form, jinv, readAllRecords, completion, false);
+    }
+
+    private boolean startQuery(IFormStateListener form, boolean jinv, boolean readAllRecords,
+                               Consumer<Throwable> completion, boolean page) {
         if (!Platform.isFxApplicationThread()) throw new IllegalStateException("FX thread required");
         java.util.Objects.requireNonNull(completion);
         Query operation;
         synchronized (this) {
-            if (installingTable || query != null || dataSet == null || tableView == null || !ownsProjection()
-                    || (jinv ? !supportsJInvQuery() : tableView instanceof JInvTable<?> || !controlList.isEmpty())
-                    || isEnableMark() || tableView.isEditable()
-                    || tableView.itemsProperty().isBound() || tableView.getSelectionModel() == null
-                    || tableView.getSelectionModel().selectedIndexProperty() != selectionIndex
-                    || form == null || form.getFormWait() == null || form.getState() != StateEnum.ACTIVE
-                    || !(tableView.getItems() instanceof DataSetObservableList<T> rows)
-                    || rows.isSuspended() || rows.isPublishing() || dataSet.getRows() != rows)
-                return false;
+            DataSetObservableList<T> rows = availableRows(form, jinv);
+            if (rows == null) return false;
             ScanConfig scan = null;
             if (jinv && ((JInvTable<?>) tableView).isBigTableMode()) {
                 scan = scanConfig((JInvTable<?>) tableView);
                 if (scan == null) return false;
             }
             emptyProperty();
-            operation = new Query(rows, jinv, scan, completion);
+            operation = new Query(rows, jinv, scan, completion, page);
             query = operation;
             workerAttachmentRevision++;
             invalidateProjection();
@@ -1413,7 +1455,13 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         final boolean jinv;
         final ScanConfig scan;
 
-        Query(DataSetObservableList<T> rows, boolean jinv, ScanConfig scan, Consumer<Throwable> completion) {
+        final boolean page;
+        final int savedCursor;
+        Boolean pageEnd;
+
+        Query(DataSetObservableList<T> rows, boolean jinv, ScanConfig scan, Consumer<Throwable> completion, boolean page) {
+            this.page = page;
+            savedCursor = page ? source.getCurrentRowNum() : -1;
             this.scan = scan;
             this.jinv = jinv;
             this.rows = rows;
@@ -1437,7 +1485,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
         boolean prepare(IFormStateListener form) {
             releaseWait = FormWait.acquire(form, new ru.inversion.fx.form.action.JInvAction(),
-                    scan == null ? null : this::waitRetired);
+                    scan == null && !page ? null : this::waitRetired);
             if (!current(rows) || form.getState() != StateEnum.WAIT)
                 throw new IllegalStateException("Query preparation interrupted");
             if (jinv && !configurationCurrent()) return false;
@@ -1465,7 +1513,10 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         void submit(boolean readAllRecords) {
             rows.suspend();
             suspended = true;
-            if (scan == null) {
+            if (page) {
+                watch();
+                submitPage(this::fetchPage);
+            } else if (scan == null) {
                 ru.inversion.fx.app.ThreadPoolManager.getInstance().fixedExecutor()
                         .execute(() -> execute(readAllRecords, false));
             } else {
@@ -1570,9 +1621,26 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             }
         }
 
+        void fetchPage() {
+            try {
+                requireAdmission();
+                pageEnd = !source.swappingData();
+            } catch (Throwable error) {
+                failure = error;
+            } finally {
+                Platform.runLater(this::finish);
+            }
+        }
+
         void restore() {
+            if (page && suspended) cleanup(() -> {
+                if (savedCursor >= 0 && savedCursor < rows.size() && source.getCurrentRowNum() != savedCursor)
+                    source.setCurrentRowNum(savedCursor);
+            });
             if (suspended) rows.resume();
             if (!current(detached) || invalidated || (scan != null && !configurationCurrent())) return;
+            if (pageEnd != null) eof.set(pageEnd);
+            if (!current(detached)) return;
             updateEmptyProperty();
             int cursor = source.getCurrentRowNum();
             if (!current(detached)) return;
@@ -1599,7 +1667,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         }
 
         void finish(boolean accepted) {
-            if (scan != null && suspended) cleanup(this::unwatch);
+            if ((scan != null || page) && suspended) cleanup(this::unwatch);
             cleanup(this::restore);
             // ACTIVE listeners run synchronously. Keep admission closed through WAIT release.
             if (releaseWait != null) {
