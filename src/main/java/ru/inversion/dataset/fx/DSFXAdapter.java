@@ -1315,14 +1315,50 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
      * Same exclusive ownership contract as executeExclusiveQuery, including the JDBC context.
      * Requires a dedicated read-only JInvTable with its standard selection model and
      * fixed configuration until completion. Only read-only current-row controls are allowed.
-     * BigTable stays on the legacy FullScan route. No automatic fallback on refusal.
+     * BigTable requires an XXI source and a confirmation owner. Cancellation is delivered
+     * as CancellationException. No automatic fallback on refusal.
      */
     boolean executeJInvQuery(IFormStateListener form, boolean readAllRecords, Consumer<Throwable> completion) {
         return startQuery(form, true, readAllRecords, completion);
     }
 
+    // Package-local seams keep the offline fixture on the real admission and query path.
+    IAppProperties fullScanProperties() {
+        var app = BaseApp.APP();
+        return app == null ? null : app.getProperties(PropertiesTypeEnum.DB_GLOBAL);
+    }
+
+    boolean confirmFullScan(ViewContext owner, Integer records, boolean clearOrder) {
+        if (records == null)
+            return Alerts.yesNo(owner, null, bundle.getString("FULL_SEARCH_OF_DOCS"), bundle.getString("NUM_OF_DOCS"));
+        return Alerts.yesNo(owner, null,
+                java.text.MessageFormat.format(bundle.getString("QUERY_RET_NREC"), records),
+                clearOrder ? bundle.getString("SORT_CANCELED") : "");
+    }
+
+    void submitFullScanTask(Runnable task) {
+        ru.inversion.fx.app.ThreadPoolManager.getInstance().fixedExecutor().execute(task);
+    }
+
+    private record ScanConfig(String name, int maxRecords, int maxSorted,
+                              JInvFXFormController<?> controller, ViewContext owner) {}
+
+    private ScanConfig scanConfig(JInvTable<?> table) {
+        if (!(dataSet instanceof XXIDataSet<?>)) return null;
+        var controller = table.getController();
+        String name = table.getBigTableName();
+        if (controller == null || name == null || name.isBlank()) return null;
+        var owner = controller.getViewContext();
+        if (owner == null || owner.getStage() == null) return null;
+        var properties = fullScanProperties();
+        if (properties == null) return null;
+        Integer records = properties.getIntegerProperty("BIG_T_MAX_RECORD", 100);
+        Integer sorted = properties.getIntegerProperty("BIG_T_MAX_SORTED", 1000);
+        return records == null || sorted == null ? null : new ScanConfig(name, records, sorted, controller, owner);
+    }
+
     private boolean supportsJInvQuery() {
-        if (!(tableView instanceof JInvTable<?> table) || table.isBigTableMode()
+        if (!(tableView instanceof JInvTable<?> table)
                 || !table.isReadOnly() || table.isEditable() || isEnableMark()) return false;
         for (var binding : controlList) {
             Object component = binding.getComponent();
@@ -1349,8 +1385,13 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                     || !(tableView.getItems() instanceof DataSetObservableList<T> rows)
                     || rows.isSuspended() || rows.isPublishing() || dataSet.getRows() != rows)
                 return false;
+            ScanConfig scan = null;
+            if (jinv && ((JInvTable<?>) tableView).isBigTableMode()) {
+                scan = scanConfig((JInvTable<?>) tableView);
+                if (scan == null) return false;
+            }
             emptyProperty();
-            operation = new Query(rows, jinv, completion);
+            operation = new Query(rows, jinv, scan, completion);
             query = operation;
             workerAttachmentRevision++;
             invalidateProjection();
@@ -1370,8 +1411,10 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         Throwable failure;
 
         final boolean jinv;
+        final ScanConfig scan;
 
-        Query(DataSetObservableList<T> rows, boolean jinv, Consumer<Throwable> completion) {
+        Query(DataSetObservableList<T> rows, boolean jinv, ScanConfig scan, Consumer<Throwable> completion) {
+            this.scan = scan;
             this.jinv = jinv;
             this.rows = rows;
             this.completion = completion;
@@ -1387,11 +1430,11 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             releaseWait = FormWait.acquire(form, new ru.inversion.fx.form.action.JInvAction(), null);
             if (!current(rows) || form.getState() != StateEnum.WAIT)
                 throw new IllegalStateException("Query preparation interrupted");
-            if (jinv && !supportsJInvQuery()) return false;
+            if (jinv && !configurationCurrent()) return false;
             view.setItems(detached);
             if (!current(detached)) throw new IllegalStateException("Table detached");
             // Both WAIT and setItems can synchronously switch the FullScan policy.
-            return !jinv || (form.getState() == StateEnum.WAIT && supportsJInvQuery());
+            return !jinv || (form.getState() == StateEnum.WAIT && configurationCurrent());
         }
 
         boolean start(IFormStateListener form, boolean readAllRecords) {
@@ -1412,20 +1455,114 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         void submit(boolean readAllRecords) {
             rows.suspend();
             suspended = true;
-            ru.inversion.fx.app.ThreadPoolManager.getInstance().fixedExecutor().execute(() -> {
-                try {
-                    source.executeQuery(readAllRecords);
-                } catch (Throwable error) {
-                    failure = error;
-                } finally {
-                    Platform.runLater(this::finish);
+            if (scan == null) {
+                ru.inversion.fx.app.ThreadPoolManager.getInstance().fixedExecutor()
+                        .execute(() -> execute(readAllRecords, false));
+            } else {
+                watch();
+                submitFullScanTask(() -> checkScan(readAllRecords));
+            }
+        }
+
+        boolean configurationCurrent() {
+            if (!supportsJInvQuery()) return false;
+            JInvTable<?> table = (JInvTable<?>) view;
+            if (scan == null) return !table.isBigTableMode();
+            return table.isBigTableMode() && scan.name().equals(table.getBigTableName())
+                    && table.getController() == scan.controller()
+                    && scan.controller().getViewContext() == scan.owner();
+        }
+
+        // FX changes after submission must invalidate a queued worker without FX reads on that worker.
+        volatile boolean invalidated;
+        private ReadOnlyObjectProperty<?> controllerProperty;
+        final javafx.beans.InvalidationListener invalidate = ignored -> invalidated = true;
+        final javafx.collections.MapChangeListener<Object, Object> ownership = change -> {
+            Object key = change.getKey();
+            if (PROPERTY_DATA_SET_ADAPTER.equals(key) || JInvFXFormController.PROPERTY_CONTROLLER.equals(key)
+                    || JInvTable.PROPERTY_BIG_TABLE.equals(key)
+                    || JInvTable.PROPERTY_BIG_TABLE_NAME.equals(key)) invalidated = true;
+        };
+
+        void watch() {
+            controllerProperty = ((JInvTable<?>) view).controllerProperty();
+            if (controllerProperty != null) controllerProperty.addListener(invalidate);
+            view.parentProperty().addListener(invalidate);
+            view.itemsProperty().addListener(invalidate);
+            view.selectionModelProperty().addListener(invalidate);
+            view.getProperties().addListener(ownership);
+        }
+
+        void unwatch() {
+            if (controllerProperty != null) controllerProperty.removeListener(invalidate);
+            view.parentProperty().removeListener(invalidate);
+            view.itemsProperty().removeListener(invalidate);
+            view.selectionModelProperty().removeListener(invalidate);
+            view.getProperties().removeListener(ownership);
+        }
+
+        boolean eligible() {
+            return query == this && !closing && !invalidated && dataSet == source;
+        }
+
+        void requireAdmission() {
+            // This check linearizes admission with close(). Never hold the monitor across SQL.
+            synchronized (DSFXAdapter.this) {
+                if (!eligible()) throw new java.util.concurrent.CancellationException("Query no longer current");
+            }
+        }
+
+        void checkScan(boolean readAllRecords) {
+            try {
+                requireAdmission();
+                XXIDataSet<?> xds = (XXIDataSet<?>) source;
+                Integer count = null;
+                if (!xds.checkForFullScan(scan.name())) {
+                    requireAdmission();
+                    try (var aggregate = xds.createAggregatorBuilder(false, false).add("*", AggrFuncEnum.COUNT).build()) {
+                        aggregate.execute();
+                        count = TypeConverter.convert(aggregate.getValues().values().iterator().next(), Integer.class);
+                        java.util.Objects.requireNonNull(count);
+                    }
                 }
-            });
+                Integer records = count;
+                Platform.runLater(() -> decide(records, readAllRecords));
+            } catch (Throwable error) {
+                failure = error;
+                Platform.runLater(this::finish);
+            }
+        }
+
+        void decide(Integer records, boolean readAllRecords) {
+            try {
+                boolean ask = records == null || records > scan.maxRecords();
+                boolean reset = records == null || (ask && records > scan.maxSorted());
+                if (!eligible() || !current(detached) || !configurationCurrent()
+                        || (ask && !confirmFullScan(scan.owner(), records, reset))
+                        || !eligible() || !current(detached) || !configurationCurrent())
+                    throw new java.util.concurrent.CancellationException("FullScan cancelled");
+                submitFullScanTask(() -> execute(readAllRecords, reset));
+            } catch (Throwable error) {
+                failure = error;
+                finish();
+            }
+        }
+
+        void execute(boolean readAllRecords, boolean reset) {
+            try {
+                if (scan != null) requireAdmission();
+                if (reset) ((XXIDataSet<?>) source).setOrderBy(null);
+                source.executeQuery(readAllRecords);
+            } catch (Throwable error) {
+                failure = error;
+            } finally {
+                Platform.runLater(this::finish);
+            }
         }
 
         void restore() {
             if (suspended) rows.resume();
-            if (!current(detached)) return;
+            if (!current(detached) || invalidated || (scan != null && !configurationCurrent())) return;
             updateEmptyProperty();
             int cursor = source.getCurrentRowNum();
             if (!current(detached)) return;
@@ -1452,6 +1589,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         }
 
         void finish(boolean accepted) {
+            if (scan != null && suspended) cleanup(this::unwatch);
             cleanup(this::restore);
             // ACTIVE listeners run synchronously. Keep admission closed through WAIT release.
             if (releaseWait != null) cleanup(releaseWait);
