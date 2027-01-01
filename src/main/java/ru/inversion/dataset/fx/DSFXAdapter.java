@@ -1526,7 +1526,10 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         }
 
         boolean configurationCurrent() {
-            if (!supportsJInvQuery()) return false;
+            return supportsJInvQuery() && scanConfigurationCurrent();
+        }
+
+        boolean scanConfigurationCurrent() {
             JInvTable<?> table = (JInvTable<?>) view;
             if (scan == null) return !table.isBigTableMode();
             return table.isBigTableMode() && scan.name().equals(table.getBigTableName())
@@ -1535,6 +1538,9 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         }
 
         // FX changes after submission must invalidate a queued worker without FX reads on that worker.
+        // A mode change revokes a queued page, but the same table still owns its rows.
+        volatile boolean pageRevoked;
+        final javafx.beans.InvalidationListener revokePage = ignored -> pageRevoked = true;
         volatile boolean invalidated;
         private ReadOnlyObjectProperty<?> controllerProperty;
         final javafx.beans.InvalidationListener invalidate = ignored -> invalidated = true;
@@ -1550,8 +1556,8 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             if (controllerProperty != null) controllerProperty.addListener(invalidate);
             view.parentProperty().addListener(invalidate);
             if (page) {
-                ((JInvTable<?>) view).readOnlyProperty().addListener(invalidate);
-                view.editableProperty().addListener(invalidate);
+                ((JInvTable<?>) view).readOnlyProperty().addListener(revokePage);
+                view.editableProperty().addListener(revokePage);
             }
             view.itemsProperty().addListener(invalidate);
             view.selectionModelProperty().addListener(invalidate);
@@ -1562,8 +1568,8 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             if (controllerProperty != null) controllerProperty.removeListener(invalidate);
             view.parentProperty().removeListener(invalidate);
             if (page) {
-                ((JInvTable<?>) view).readOnlyProperty().removeListener(invalidate);
-                view.editableProperty().removeListener(invalidate);
+                ((JInvTable<?>) view).readOnlyProperty().removeListener(revokePage);
+                view.editableProperty().removeListener(revokePage);
             }
             view.itemsProperty().removeListener(invalidate);
             view.selectionModelProperty().removeListener(invalidate);
@@ -1571,7 +1577,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         }
 
         boolean eligible() {
-            return query == this && !closing && !invalidated && dataSet == source;
+            return query == this && !closing && !invalidated && !pageRevoked && dataSet == source;
         }
 
         void requireAdmission() {
@@ -1646,7 +1652,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                     source.setCurrentRowNum(savedCursor);
             });
             if (suspended) rows.resume();
-            if (!current(detached) || invalidated || (scan != null && !configurationCurrent())) return;
+            if (!current(detached) || invalidated || (scan != null && !(page ? scanConfigurationCurrent() : configurationCurrent()))) return;
             if (pageEnd != null) eof.set(pageEnd);
             else if (!page && jinv && failure == null && suspended) eof.set(false);
             if (!current(detached)) return;

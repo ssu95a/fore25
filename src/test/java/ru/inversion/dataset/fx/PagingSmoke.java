@@ -45,7 +45,7 @@ public final class PagingSmoke {
     boolean renew() { return mode == Mode.NEW_SCROLL || mode == Mode.NEW_PAGE; }
     boolean before() { return mode == Mode.READ_ONLY || mode == Mode.EDITABLE || mode == Mode.CLOSE_BEFORE || mode == Mode.STALE_BEFORE; }
     boolean stale() { return mode == Mode.STALE_BEFORE || mode == Mode.STALE_AFTER; }
-    boolean terminal() { return before() || mode == Mode.CLOSE_AFTER || mode == Mode.STALE_AFTER; }
+    boolean terminal() { return mode == Mode.CLOSE_BEFORE || mode == Mode.STALE_BEFORE || mode == Mode.CLOSE_AFTER || mode == Mode.STALE_AFTER; }
 
     void block() {
         entered.countDown();
@@ -219,6 +219,11 @@ public final class PagingSmoke {
         else check(error == null, "unexpected " + error);
         check(rows.size() == (skipped || mode == Mode.EOF || mode == Mode.ERROR ? 3 : 5), "row count");
         check(source.getCurrentRowNum() == 1, "cursor");
+        if (mode == Mode.READ_ONLY || mode == Mode.EDITABLE) {
+            check(releases == 0 && source.removals == 0
+                    && table.getProperties().get(DSFXAdapter.PROPERTY_DATA_SET_ADAPTER) == adapter,
+                    "lost ownership after " + mode + ", releases=" + releases + ", removals=" + source.removals);
+        }
         if (terminal()) {
             check(releases == 1 && source.removals == 1 && table.getItems() != rows && writes == 0, "terminal");
             if (stale()) check(table.getItems() == replacement, "stale");
