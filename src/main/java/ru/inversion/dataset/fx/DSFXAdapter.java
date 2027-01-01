@@ -583,6 +583,10 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             query.closing = true;
             return;
         }
+        retireAttachment();
+    }
+
+    private void retireAttachment() {
         IDataSet<T> previous = dataSet;
         if (previous != null) workerAttachmentRevision++;
         try {
@@ -1274,7 +1278,8 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         Query operation;
         synchronized (this) {
             if (query != null || dataSet == null || tableView == null || !ownsProjection()
-                    || !controlList.isEmpty() || isEnableMark() || tableView.isEditable()
+                    || tableView instanceof JInvTable<?> || !controlList.isEmpty()
+                    || isEnableMark() || tableView.isEditable()
                     || tableView.itemsProperty().isBound() || tableView.getSelectionModel() == null
                     || tableView.getSelectionModel().selectedIndexProperty() != selectionIndex
                     || form.getFormWait() == null || form.getState() != StateEnum.ACTIVE
@@ -1324,7 +1329,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                 suspended = true;
                 ru.inversion.fx.app.ThreadPoolManager.getInstance().fixedExecutor().execute(() -> {
                     try {
-                        source.executeQuery();
+                        source.executeQuery(false);
                     } catch (Throwable error) {
                         failure = error;
                     } finally {
@@ -1362,11 +1367,13 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
         void finish() {
             cleanup(this::restore);
-            synchronized (DSFXAdapter.this) {
-                query = null;
-                if (closing) cleanup(DSFXAdapter.this::close);
-            }
+            // ACTIVE listeners run synchronously. Keep admission closed through WAIT release.
             if (releaseWait != null) cleanup(releaseWait);
+            synchronized (DSFXAdapter.this) {
+                // WAIT listeners can also replace items or transfer table ownership.
+                if (!current(rows)) cleanup(DSFXAdapter.this::retireAttachment);
+                query = null;
+            }
             completion.accept(failure);
         }
     }

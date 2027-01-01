@@ -42,6 +42,13 @@ public final class ExclusiveQuerySmoke {
         public FormWait getFormWait() { return wait; }
     }
 
+    static final List<String> regressions = new ArrayList<>();
+
+    static void regression(String name, boolean passed) {
+        System.out.println((passed ? "PASS " : "FAIL ") + name);
+        if (!passed) regressions.add(name);
+    }
+
     enum Mode { SUCCESS, EMPTY, ERROR, CLOSE, REPLACE, REJECT }
 
     static final class Run {
@@ -52,6 +59,7 @@ public final class ExclusiveQuerySmoke {
         final CompletableFuture<Throwable> result = new CompletableFuture<>();
         volatile boolean finished;
         final javafx.collections.ObservableList<String> replacement = javafx.collections.FXCollections.observableArrayList("other");
+        boolean readAll;
         int calls;
         int callbacks;
         int events;
@@ -96,7 +104,8 @@ public final class ExclusiveQuerySmoke {
             owned = true;
             run.calls++;
             try {
-                check(!Platform.isFxApplicationThread() && all, "worker");
+                check(!Platform.isFxApplicationThread(), "worker");
+                run.readAll = all;
                 var rows = (DataSetObservableList<String>) getRows();
                 check(rows.isSuspended(), "suspend");
                 setCurrentRowNum(0);
@@ -151,6 +160,15 @@ public final class ExclusiveQuerySmoke {
 
     void exercise(Mode mode) throws Exception {
         Run run = new Run(mode);
+        var attempts = new AtomicInteger();
+        var admitted = new AtomicInteger();
+        if (mode == Mode.REJECT) {
+            fx(() -> form.state.addListener((obs, previous, state) -> {
+                if (state == StateEnum.ACTIVE && attempts.incrementAndGet() == 1
+                        && adapter.executeExclusiveQuery(new Form(), failure -> {}))
+                    admitted.incrementAndGet();
+            }));
+        }
         try {
             fx(() -> {
                 source.setCurrentRowNum(source.getRows().size() - 1);
@@ -183,6 +201,10 @@ public final class ExclusiveQuerySmoke {
         }
         Throwable result = run.result.get(10, TimeUnit.SECONDS);
         fx(() -> {
+            if (mode == Mode.REJECT)
+                regression("ACTIVE reentry", attempts.get() == 1 && admitted.get() == 0);
+            else
+                regression("first page", !run.readAll);
             check(run.callbacks == 1 && run.calls == (mode == Mode.REJECT ? 0 : 1), "once");
             check(scrolls.get() == 0 && changes.get() == 0 && wrongThread.get() == 0 && source.violations.get() == 0, "access");
             if (mode == Mode.REJECT) check(result instanceof RejectedExecutionException, "reject");
@@ -190,6 +212,11 @@ public final class ExclusiveQuerySmoke {
             else check(result == null, "unexpected " + result);
             if (mode == Mode.REPLACE) {
                 check(table.getItems() == run.replacement, "replaced binding");
+                int cursor = source.getCurrentRowNum();
+                table.getSelectionModel().clearAndSelect(0);
+                regression("replacement navigation", source.getCurrentRowNum() == cursor
+                        && source.violations.get() == 0 && source.removals == 1
+                        && adapter.getDataSet() == null && table.getItems() == run.replacement);
             } else if (mode == Mode.CLOSE) {
                 check(source.removals == 1 && table.getItems() != rows && rows.size() == 2, "close");
                 check(!adapter.executeExclusiveQuery(form, e -> run.callbacks++), "closed");
@@ -242,6 +269,26 @@ public final class ExclusiveQuerySmoke {
             ThreadPoolManager.getInstance().fixedExecutor().shutdown();
             rejected.exercise(Mode.REJECT);
             fx(rejected.adapter::close);
+            fx(() -> {
+                var view = new ru.inversion.fx.form.controls.JInvTable<String>();
+                var rows = new DataSetObservableList<String>();
+                var source = new Source(rows);
+                var adapter = new DSFXAdapter<String>();
+                try {
+                    adapter.bindTable(source, view, false);
+                    var form = new Form();
+                    var callbacks = new AtomicInteger();
+                    boolean accepted = adapter.executeExclusiveQuery(form, e -> callbacks.incrementAndGet());
+                    regression("JInvTable refused", !accepted && callbacks.get() == 0
+                            && view.getItems() == rows && !rows.isSuspended()
+                            && form.getState() == StateEnum.ACTIVE);
+                } catch (Exception ex) {
+                    throw new AssertionError(ex);
+                } finally {
+                    adapter.close();
+                }
+            });
+            check(regressions.isEmpty(), "regressions " + regressions);
         } finally {
             ThreadPoolManager.getInstance().shutdown();
             Platform.exit();
