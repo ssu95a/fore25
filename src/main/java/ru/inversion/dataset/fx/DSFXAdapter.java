@@ -428,16 +428,22 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         if( dataSet == null || tableView == null )
             throw new IllegalArgumentException("dataSet or table is null");
 
-        requireOpenAdapter();
-        if( this.dataSet != null )
-            throw new IllegalStateException("dataSet already binded!");
-
-        Object previous = tableView.getProperties().get(PROPERTY_DATA_SET_ADAPTER);
-        actionScope = null;
-        replaceSource(dataSet, this);
+        if (!Platform.isFxApplicationThread())
+            throw new IllegalStateException("Table binding requires the FX thread");
+        synchronized (this) {
+            requireOpenAdapter();
+            if (this.dataSet != null || this.tableView != null)
+                throw new IllegalStateException("Adapter already bound");
+            if (tableView.getProperties().containsKey(PROPERTY_DATA_SET_ADAPTER))
+                throw new IllegalStateException("Table already owned");
+            this.tableView = tableView;
+        }
         try {
-            if (tableView.getProperties().get(PROPERTY_DATA_SET_ADAPTER) != previous)
-                throw new IllegalStateException("Table owner changed during attachment");
+            // Reserve before registering listeners: a source hook may bind recursively.
+            tableView.getProperties().put(PROPERTY_DATA_SET_ADAPTER, this);
+            requireTableOwner();
+            replaceSource(dataSet, this);
+            requireTableOwner();
             installTable(dataSet, tableView, cellValueChangeListener, enableMark);
             requireTableOwner();
             return this;
@@ -453,11 +459,6 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
     private void installTable(IDataSet<T> dataSet, TableView<T> tableView,
                               ICellValueChangeListener cellValueChangeListener, boolean enableMark) throws Exception {
-        this.tableView = tableView;
-        // Прежний владелец не должен менять свой курсор из уведомлений setItems.
-        tableView.getProperties().put(PROPERTY_DATA_SET_ADAPTER, this);
-        requireTableOwner();
-
         updateEmptyProperty();
         requireTableOwner();
         dataSet.setProperty( "ds.handleAutoFilter", autoFilterMaker( ViewContext.of( ViewContext.tryGetWindow(tableView)),getTaskContext()) );
@@ -586,7 +587,12 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         retireAttachment();
     }
 
+    // Guarded by this. Off-FX close may already have queued the terminal cleanup.
+    private boolean retiring;
+
     private void retireAttachment() {
+        if (retiring) return;
+        retiring = true;
         IDataSet<T> previous = dataSet;
         if (previous != null) workerAttachmentRevision++;
         try {
@@ -617,8 +623,6 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             selectionIndex = null;
             selectionListener = null;
         }
-        if (tableView != null && tableView.getProperties().get(PROPERTY_DATA_SET_ADAPTER) == this)
-            tableView.getProperties().remove(PROPERTY_DATA_SET_ADAPTER);
         markAllAction = null;
         unMarkAllAction = null;
         if (keyReleaseHandler != null) {
@@ -639,6 +643,11 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             swappingScrollBinding.uninstall();
             swappingScrollBinding = null;
         }
+        // Removal can synchronously hand the table to a new adapter.
+        TableView<T> released = tableView;
+        tableView = null;
+        if (released != null && released.getProperties().get(PROPERTY_DATA_SET_ADAPTER) == this)
+            released.getProperties().remove(PROPERTY_DATA_SET_ADAPTER);
     }
 
     /** */
