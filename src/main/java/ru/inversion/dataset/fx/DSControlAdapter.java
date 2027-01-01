@@ -456,6 +456,11 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
         return true;
     }
 
+    /** Final synchronous FX projection after exclusive source ownership returns. */
+    final void projectCurrentRow(IDataSet<T> source, T row) {
+        project(source, attachmentRevision, row, true);
+    }
+
     private void project(Object source, long revision, T row, boolean navigation) {
         long started = fxEvent;
         for (int i = 0; started == fxEvent && isCurrentAttachment(source, revision) && ownsProjection()

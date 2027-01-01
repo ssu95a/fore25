@@ -581,7 +581,9 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
     @Override
     boolean ownsProjection() {
-        return tableView == null || tableView.getProperties().get(PROPERTY_DATA_SET_ADAPTER) == this;
+        Query active = query;
+        return (active == null || !active.closing)
+                && (tableView == null || tableView.getProperties().get(PROPERTY_DATA_SET_ADAPTER) == this);
     }
 
     /** */
@@ -1306,27 +1308,54 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
      * failure, which can complete synchronously on FX.
      */
     boolean executeExclusiveQuery(IFormStateListener form, Consumer<Throwable> completion) {
+        return startQuery(form, false, false, completion);
+    }
+
+    /**
+     * Same exclusive ownership contract as executeExclusiveQuery, including the JDBC context.
+     * Requires a dedicated read-only JInvTable with its standard selection model and
+     * fixed configuration until completion. Only read-only current-row controls are allowed.
+     * BigTable stays on the legacy FullScan route. No automatic fallback on refusal.
+     */
+    boolean executeJInvQuery(IFormStateListener form, boolean readAllRecords, Consumer<Throwable> completion) {
+        return startQuery(form, true, readAllRecords, completion);
+    }
+
+    private boolean supportsJInvQuery() {
+        if (!(tableView instanceof JInvTable<?> table) || table.isBigTableMode()
+                || !table.isReadOnly() || table.isEditable() || isEnableMark()) return false;
+        for (var binding : controlList) {
+            Object component = binding.getComponent();
+            if (component instanceof Label) continue;
+            if (component instanceof IReadOnlyControl control && control.isReadOnly()) continue;
+            if (component instanceof TextInputControl text && !text.isEditable()) continue;
+            return false;
+        }
+        return true;
+    }
+
+    private boolean startQuery(IFormStateListener form, boolean jinv, boolean readAllRecords,
+                               Consumer<Throwable> completion) {
         if (!Platform.isFxApplicationThread()) throw new IllegalStateException("FX thread required");
         java.util.Objects.requireNonNull(completion);
         Query operation;
         synchronized (this) {
             if (installingTable || query != null || dataSet == null || tableView == null || !ownsProjection()
-                    || tableView instanceof JInvTable<?> || !controlList.isEmpty()
+                    || (jinv ? !supportsJInvQuery() : tableView instanceof JInvTable<?> || !controlList.isEmpty())
                     || isEnableMark() || tableView.isEditable()
                     || tableView.itemsProperty().isBound() || tableView.getSelectionModel() == null
                     || tableView.getSelectionModel().selectedIndexProperty() != selectionIndex
-                    || form.getFormWait() == null || form.getState() != StateEnum.ACTIVE
+                    || form == null || form.getFormWait() == null || form.getState() != StateEnum.ACTIVE
                     || !(tableView.getItems() instanceof DataSetObservableList<T> rows)
                     || rows.isSuspended() || rows.isPublishing() || dataSet.getRows() != rows)
                 return false;
             emptyProperty();
-            operation = new Query(rows, completion);
+            operation = new Query(rows, jinv, completion);
             query = operation;
             workerAttachmentRevision++;
             invalidateProjection();
         }
-        operation.start(form);
-        return true;
+        return operation.start(form, readAllRecords);
     }
 
     private final class Query {
@@ -1340,7 +1369,10 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         boolean suspended;
         Throwable failure;
 
-        Query(DataSetObservableList<T> rows, Consumer<Throwable> completion) {
+        final boolean jinv;
+
+        Query(DataSetObservableList<T> rows, boolean jinv, Consumer<Throwable> completion) {
+            this.jinv = jinv;
             this.rows = rows;
             this.completion = completion;
         }
@@ -1351,28 +1383,44 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                     && view.getSelectionModel().selectedIndexProperty() == selectionIndex;
         }
 
-        void start(IFormStateListener form) {
+        boolean prepare(IFormStateListener form) {
+            releaseWait = FormWait.acquire(form, new ru.inversion.fx.form.action.JInvAction(), null);
+            if (!current(rows) || form.getState() != StateEnum.WAIT)
+                throw new IllegalStateException("Query preparation interrupted");
+            if (jinv && !supportsJInvQuery()) return false;
+            view.setItems(detached);
+            if (!current(detached)) throw new IllegalStateException("Table detached");
+            // Both WAIT and setItems can synchronously switch the FullScan policy.
+            return !jinv || (form.getState() == StateEnum.WAIT && supportsJInvQuery());
+        }
+
+        boolean start(IFormStateListener form, boolean readAllRecords) {
+            boolean accepted = true;
             try {
-                releaseWait = FormWait.acquire(form, new ru.inversion.fx.form.action.JInvAction(), null);
-                if (!current(rows) || form.getState() != StateEnum.WAIT)
-                    throw new IllegalStateException("Query preparation interrupted");
-                view.setItems(detached);
-                if (!current(detached)) throw new IllegalStateException("Table detached");
-                rows.suspend();
-                suspended = true;
-                ru.inversion.fx.app.ThreadPoolManager.getInstance().fixedExecutor().execute(() -> {
-                    try {
-                        source.executeQuery(false);
-                    } catch (Throwable error) {
-                        failure = error;
-                    } finally {
-                        Platform.runLater(this::finish);
-                    }
-                });
+                accepted = prepare(form);
+                if (accepted) {
+                    submit(readAllRecords);
+                    return true;
+                }
             } catch (Throwable error) {
                 failure = error;
-                finish();
             }
+            finish(accepted);
+            return accepted;
+        }
+
+        void submit(boolean readAllRecords) {
+            rows.suspend();
+            suspended = true;
+            ru.inversion.fx.app.ThreadPoolManager.getInstance().fixedExecutor().execute(() -> {
+                try {
+                    source.executeQuery(readAllRecords);
+                } catch (Throwable error) {
+                    failure = error;
+                } finally {
+                    Platform.runLater(this::finish);
+                }
+            });
         }
 
         void restore() {
@@ -1383,10 +1431,10 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             if (!current(detached)) return;
             view.setItems(rows);
             if (!current(rows)) return;
-            if (cursor >= 0 && cursor < rows.size())
-                view.getSelectionModel().clearAndSelect(cursor);
-            else
-                view.getSelectionModel().clearSelection();
+            boolean valid = cursor >= 0 && cursor < rows.size();
+            if (valid) view.getSelectionModel().clearAndSelect(cursor);
+            else view.getSelectionModel().clearSelection();
+            if (jinv && current(rows)) projectCurrentRow(source, valid ? rows.get(cursor) : null);
         }
 
         void cleanup(Runnable step) {
@@ -1399,6 +1447,10 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         }
 
         void finish() {
+            finish(true);
+        }
+
+        void finish(boolean accepted) {
             cleanup(this::restore);
             // ACTIVE listeners run synchronously. Keep admission closed through WAIT release.
             if (releaseWait != null) cleanup(releaseWait);
@@ -1407,7 +1459,8 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                 if (!current(rows)) cleanup(DSFXAdapter.this::retireAttachment);
                 query = null;
             }
-            completion.accept(failure);
+            if (accepted) completion.accept(failure);
+            else if (failure != null) throw new IllegalStateException("Query admission cleanup failed", failure);
         }
     }
 
