@@ -437,6 +437,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             if (tableView.getProperties().containsKey(PROPERTY_DATA_SET_ADAPTER))
                 throw new IllegalStateException("Table already owned");
             this.tableView = tableView;
+            installingTable = true;
         }
         try {
             // Reserve before registering listeners: a source hook may bind recursively.
@@ -445,11 +446,17 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             replaceSource(dataSet, this);
             requireTableOwner();
             installTable(dataSet, tableView, cellValueChangeListener, enableMark);
-            requireTableOwner();
+            synchronized (this) {
+                requireTableOwner();
+                installingTable = false;
+            }
             return this;
         } catch (Exception | Error failure) {
             try {
-                close();
+                synchronized (this) {
+                    installingTable = false;
+                    close();
+                }
             } catch (RuntimeException | Error cleanup) {
                 if (cleanup != failure) failure.addSuppressed(cleanup);
             }
@@ -554,13 +561,20 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             {
                 filterToolbar.enablePrevMarkedRows(enableMark);
 
-                if( enableMark )
-                    filterToolbar.savePrevMarkedRowsProperty().bindBidirectional(this.savePrevMarkedRowsProperty);
+                if (enableMark) {
+                    toolbarMarks = filterToolbar.savePrevMarkedRowsProperty();
+                    toolbarMarks.bindBidirectional(savePrevMarkedRowsProperty);
+                }
             }
         }
     }
 
-    private void requireTableOwner() {
+    private BooleanProperty toolbarMarks;
+    private boolean installingTable;
+    private boolean closeRequested;
+
+    private synchronized void requireTableOwner() {
+        if (closeRequested) throw new IllegalStateException("Closed during table installation");
         requireOpenAdapter();
         if (!ownsProjection()) throw new IllegalStateException("Table owner changed during installation");
     }
@@ -580,6 +594,12 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     /** */
     @Override
     public synchronized void close() {
+        // A registration hook may close before it adds the listener. Let replaceSource
+        // finish registration or rollback before detaching and publishing marker removal.
+        if (installingTable) {
+            closeRequested = true;
+            return;
+        }
         if (query != null) {
             query.closing = true;
             return;
@@ -617,6 +637,10 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     private javafx.beans.property.ReadOnlyIntegerProperty selectionIndex;
 
     private void releaseTable() {
+        if (toolbarMarks != null) {
+            toolbarMarks.unbindBidirectional(savePrevMarkedRowsProperty);
+            toolbarMarks = null;
+        }
         if (actionScope != null) actionScope.retire();
         if (selectionIndex != null) {
             selectionIndex.removeListener(selectionListener);
@@ -1286,7 +1310,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         java.util.Objects.requireNonNull(completion);
         Query operation;
         synchronized (this) {
-            if (query != null || dataSet == null || tableView == null || !ownsProjection()
+            if (installingTable || query != null || dataSet == null || tableView == null || !ownsProjection()
                     || tableView instanceof JInvTable<?> || !controlList.isEmpty()
                     || isEnableMark() || tableView.isEditable()
                     || tableView.itemsProperty().isBound() || tableView.getSelectionModel() == null

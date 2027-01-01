@@ -5,6 +5,9 @@ import java.util.List;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import javafx.application.Platform;
+import javafx.beans.property.BooleanProperty;
+import ru.inversion.fx.form.controls.JInvTable;
+import ru.inversion.fx.form.controls.filter.JInvFilterToolBar;
 import javafx.collections.MapChangeListener;
 import javafx.scene.control.TableView;
 import ru.inversion.dataset.*;
@@ -20,6 +23,8 @@ public final class TableOwnershipSmoke {
     static final class Rows extends ArrayDataSet<String> {
         int added;
         Runnable onAdd;
+        boolean registered, rolledBack, failAfterAdd;
+        final IllegalStateException failure = new IllegalStateException("late registration failure");
         Rows() {
             super(String.class, new DataSetObservableList<>(), false);
             getRows().addAll(List.of("a", "b", "c"));
@@ -30,6 +35,14 @@ public final class TableOwnershipSmoke {
             added++;
             if (onAdd != null) onAdd.run();
             super.addNavigationListener(l);
+            registered = true;
+            if (failAfterAdd) throw failure;
+        }
+
+        @Override public void removeNavigationListener(IDataSetNavigationListener<String> l) {
+            super.removeNavigationListener(l);
+            rolledBack = registered;
+            registered = false;
         }
 
         @Override public void addRowListener(IDataSetRowListener<String> l) {
@@ -52,6 +65,7 @@ public final class TableOwnershipSmoke {
     int itemChanges;
     int newOwnerChanges;
     boolean handoff;
+    Rows watchRollback;
 
     TableOwnershipSmoke() {
         view.itemsProperty().addListener(obs -> itemChanges++);
@@ -66,6 +80,8 @@ public final class TableOwnershipSmoke {
                         field.setAccessible(true);
                         check(field.get(first) == null, "early marker release: " + name);
                     }
+                    if (watchRollback != null)
+                        check(watchRollback.rolledBack && !watchRollback.registered, "marker before rollback");
                     if (handoff) rebind();
                 } catch (Throwable ex) {
                     errors.add(ex);
@@ -186,11 +202,91 @@ public final class TableOwnershipSmoke {
         });
     }
 
+    void registrationClose(boolean fail) {
+        var rows = new Rows();
+        rows.onAdd = () -> {
+            first.refreshRow(0);
+            first.close();
+            first.close();
+            refuse(next);
+        };
+        handoff = true;
+        watchRollback = rows;
+        rows.failAfterAdd = fail;
+        try {
+            bind(first, rows);
+            throw new AssertionError("closed installation succeeded");
+        } catch (IllegalStateException expected) {
+            check(!fail || expected == rows.failure, "registration error lost");
+        }
+        check(rows.rolledBack && !rows.registered && first.getDataSet() == null, "rollback");
+        first.close();
+        rows.setCurrentRowNum(2);
+        verifyNewOwner();
+    }
+
+    private static BooleanProperty marks(DSFXAdapter<String> adapter) throws ReflectiveOperationException {
+        var field = DSFXAdapter.class.getDeclaredField("savePrevMarkedRowsProperty");
+        field.setAccessible(true);
+        return (BooleanProperty) field.get(adapter);
+    }
+
+    void toolbar() {
+        class Table extends JInvTable<String> {
+            JInvFilterToolBar<String> current = new JInvFilterToolBar<>();
+            @Override public JInvFilterToolBar<String> getFilterToolbar() { return current; }
+        }
+        var table = new Table();
+        var original = table.current;
+        var selected = original.savePrevMarkedRowsProperty();
+        try {
+            first.bindTable(new Rows(), table, true);
+            var old = marks(first);
+            old.set(false);
+            check(!selected.get(), "missing initial binding");
+            selected.set(true);
+            check(old.get(), "missing reverse binding");
+            table.current = new JInvFilterToolBar<>();
+            var detachedAtRelease = new AtomicInteger();
+            table.getProperties().addListener((MapChangeListener<Object,Object>) event -> {
+                if (KEY.equals(event.getKey()) && event.getValueRemoved() == first) {
+                    old.set(false);
+                    if (selected.get()) detachedAtRelease.incrementAndGet();
+                    old.set(true);
+                }
+            });
+            first.close();
+            table.current = original;
+            next.bindTable(other, table, true);
+            var current = marks(next);
+            first.close();
+            old.set(false);
+            check(selected.get() && current.get(), "old adapter changed new toolbar");
+            check(detachedAtRelease.get() == 1, "binding still present at marker removal");
+            selected.set(false);
+            selected.set(true);
+            check(current.get() && !old.get(), "toolbar changed retired adapter");
+            current.set(false);
+            check(!selected.get(), "new binding lost");
+        } catch (Exception ex) {
+            throw new AssertionError(ex);
+        } finally {
+            first.close();
+            next.close();
+        }
+    }
+
     static void scenario(String mode) throws Exception {
         var task = new FutureTask<>(TableOwnershipSmoke::new);
         Platform.runLater(task);
         var probe = task.get(10, TimeUnit.SECONDS);
-        if (mode.equals("success") || mode.equals("error"))
+        if (mode.equals("toolbar")) {
+            fx(probe::toolbar);
+            System.out.println("PASS toolbar");
+            return;
+        }
+        if (mode.startsWith("registration")) fx(() -> probe.registrationClose(mode.endsWith("Error")));
+        else if (mode.equals("success") || mode.equals("error"))
             probe.worker(mode.equals("success") ? Mode.SUCCESS : Mode.ERROR);
         else fx(() -> probe.idle(mode));
         if (mode.equals("pending")) fx(probe::rebind);
@@ -205,7 +301,8 @@ public final class TableOwnershipSmoke {
         Platform.startup(() -> {});
         try {
             var failures = new ArrayList<Throwable>();
-            for (String mode : List.of("bind", "nested", "pending", "stale", "success", "error")) {
+            for (String mode : List.of("bind", "nested", "pending", "stale", "success", "error",
+                    "registrationClose", "registrationError", "toolbar")) {
                 try {
                     scenario(mode);
                 } catch (Exception | AssertionError ex) {
