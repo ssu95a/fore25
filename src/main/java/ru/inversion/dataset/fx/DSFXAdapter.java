@@ -1549,6 +1549,10 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             controllerProperty = ((JInvTable<?>) view).controllerProperty();
             if (controllerProperty != null) controllerProperty.addListener(invalidate);
             view.parentProperty().addListener(invalidate);
+            if (page) {
+                ((JInvTable<?>) view).readOnlyProperty().addListener(invalidate);
+                view.editableProperty().addListener(invalidate);
+            }
             view.itemsProperty().addListener(invalidate);
             view.selectionModelProperty().addListener(invalidate);
             view.getProperties().addListener(ownership);
@@ -1557,6 +1561,10 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         void unwatch() {
             if (controllerProperty != null) controllerProperty.removeListener(invalidate);
             view.parentProperty().removeListener(invalidate);
+            if (page) {
+                ((JInvTable<?>) view).readOnlyProperty().removeListener(invalidate);
+                view.editableProperty().removeListener(invalidate);
+            }
             view.itemsProperty().removeListener(invalidate);
             view.selectionModelProperty().removeListener(invalidate);
             view.getProperties().removeListener(ownership);
@@ -1640,6 +1648,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             if (suspended) rows.resume();
             if (!current(detached) || invalidated || (scan != null && !configurationCurrent())) return;
             if (pageEnd != null) eof.set(pageEnd);
+            else if (!page && jinv && failure == null && suspended) eof.set(false);
             if (!current(detached)) return;
             updateEmptyProperty();
             int cursor = source.getCurrentRowNum();

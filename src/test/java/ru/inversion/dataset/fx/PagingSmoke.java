@@ -22,7 +22,7 @@ import static ru.inversion.dataset.fx.ExclusiveQuerySmoke.*;
 /** Unshown JInvTable, installed handlers and the real SQLDataSet page implementation. */
 public final class PagingSmoke {
     enum Mode { LEGACY, SCROLL, PAGE, EOF, REJECT, ERROR, PARTIAL,
-        CLOSE_BEFORE, STALE_BEFORE, CLOSE_AFTER, STALE_AFTER }
+        CLOSE_BEFORE, STALE_BEFORE, CLOSE_AFTER, STALE_AFTER, READ_ONLY, EDITABLE, NEW_SCROLL, NEW_PAGE }
 
     final Mode mode;
     final Form form = new Form();
@@ -32,7 +32,7 @@ public final class PagingSmoke {
     final Label label = new Label("initial");
     final CountDownLatch entered = new CountDownLatch(1);
     final CountDownLatch release = new CountDownLatch(1);
-    final CompletableFuture<Throwable> done = new CompletableFuture<>();
+    CompletableFuture<Throwable> done = new CompletableFuture<>();
     final RuntimeException problem = new IllegalStateException("page");
     final AtomicInteger violations = new AtomicInteger();
     final Adapter adapter = new Adapter();
@@ -42,7 +42,8 @@ public final class PagingSmoke {
     int waits, callbacks, writes, releases, submissions, notifications;
     volatile boolean owned;
 
-    boolean before() { return mode == Mode.CLOSE_BEFORE || mode == Mode.STALE_BEFORE; }
+    boolean renew() { return mode == Mode.NEW_SCROLL || mode == Mode.NEW_PAGE; }
+    boolean before() { return mode == Mode.READ_ONLY || mode == Mode.EDITABLE || mode == Mode.CLOSE_BEFORE || mode == Mode.STALE_BEFORE; }
     boolean stale() { return mode == Mode.STALE_BEFORE || mode == Mode.STALE_AFTER; }
     boolean terminal() { return before() || mode == Mode.CLOSE_AFTER || mode == Mode.STALE_AFTER; }
 
@@ -64,9 +65,11 @@ public final class PagingSmoke {
 
     final class Data extends SQLDataSet<String> {
         int calls, reads, sql, opens, closes, removals;
-        final ISQLDataReader<String> reader = new ISQLDataReader<>() {
+        final Reader reader = new Reader();
+        Reader next;
+        final class Reader implements ISQLDataReader<String> {
             public void executeQuery(IParameters parameters) { opens++; }
-            public boolean isEOF() { return mode == Mode.EOF; }
+            public boolean isEOF() { return mode == Mode.EOF || renew() && this == reader; }
             public void close() { closes++; }
             public List<String> getNextPage(int size) {
                 reads++;
@@ -74,7 +77,7 @@ public final class PagingSmoke {
                 if (mode == Mode.ERROR) throw problem;
                 return List.of("d", "e");
             }
-        };
+        }
         Data() {
             dataReader = reader;
             setPageSize(2);
@@ -88,7 +91,10 @@ public final class PagingSmoke {
         @Override public List<String> getRows() { return rows(); }
         @Override public int getCurrentRowNum() { access(); return super.getCurrentRowNum(); }
         @Override public boolean setCurrentRowNum(int index) { access(); return super.setCurrentRowNum(index); }
-        @Override public void executeQuery(boolean all) { sql++; }
+        @Override public void executeQuery(boolean all) {
+            sql++;
+            if (renew()) dataReader = next = new Reader();
+        }
         @Override public void executeQuery() { sql++; }
         @Override public void removeDataSetListener(IDataSetListener listener) {
             access();
@@ -104,7 +110,7 @@ public final class PagingSmoke {
             owned = true;
             try {
                 check(rows.isSuspended() && !Thread.holdsLock(adapter), "worker");
-                block();
+                if (!renew() || next != null) block();
                 boolean more = super.swappingData();
                 if (more) setCurrentRowNum(4); // exercise restoration even on partial failure
                 if (mode == Mode.PARTIAL) throw problem;
@@ -113,7 +119,7 @@ public final class PagingSmoke {
                 owned = false;
             }
         }
-        boolean unchangedReader() { return reader == dataReader && sql == 0 && opens == 0 && closes == 0; }
+        boolean unchangedReader() { return (renew() ? next == dataReader && sql == 1 : reader == dataReader && sql == 0) && opens == 0 && closes == 0; }
     }
 
     static Object field(Object owner, Class<?> type, String name) throws Exception {
@@ -183,7 +189,9 @@ public final class PagingSmoke {
         check(table.getItems() != rows && writes == 0 && form.getState() == StateEnum.WAIT, "not detached");
         mixed();
         check(!adapter.executeJInvQuery(new Form(), false, e -> callbacks++), "competing query");
-        if (stale()) table.setItems(replacement);
+        if (mode == Mode.READ_ONLY) table.setReadOnly(false);
+        else if (mode == Mode.EDITABLE) table.setEditable(true);
+        else if (stale()) table.setItems(replacement);
         else if (terminal()) {
             adapter.close();
             adapter.close();
@@ -199,9 +207,11 @@ public final class PagingSmoke {
             adapter.close();
             return;
         }
+        if (mode == Mode.READ_ONLY || mode == Mode.EDITABLE)
+            check(source.calls == 0 && source.reads == 0, "queued read after " + mode);
         check(violations.get() == 0 && callbacks == 1 && notifications == 0 && submissions == 1, "ownership");
         boolean skipped = before() || mode == Mode.REJECT;
-        check(source.calls == (skipped ? 0 : 1) && source.reads == (skipped || mode == Mode.EOF ? 0 : 1), "reads");
+        check(source.calls == (renew() ? 2 : skipped ? 0 : 1) && source.reads == (skipped || mode == Mode.EOF ? 0 : 1), "reads");
         if (mode == Mode.REJECT) check(error instanceof RejectedExecutionException, "reject");
         else if (before()) check(error instanceof CancellationException, "cancel");
         else if (mode == Mode.PARTIAL) check(error == problem, "partial error");
@@ -224,12 +234,33 @@ public final class PagingSmoke {
         }
     }
 
+    void newQuery() throws Exception {
+        check(done.get(10, TimeUnit.SECONDS) == null, "EOF error");
+        CompletableFuture<Throwable> result = new CompletableFuture<>();
+        fx(() -> {
+            check(adapter.isEnd() && source.calls == 1 && source.reads == 0, "missing EOF");
+            check(adapter.executeJInvQuery(form, false, result::complete), "query refused");
+        });
+        check(result.get(10, TimeUnit.SECONDS) == null, "query error");
+        fx(() -> {
+            check(source.sql == 1 && source.next != null && callbacks == 1 && waits == 4, "new reader");
+            done = new CompletableFuture<>();
+            waits = callbacks = submissions = writes = 0;
+            if (mode == Mode.NEW_SCROLL) {
+                bar.setValue(0);
+                bar.setValue(100);
+            } else pageDown();
+            check(!adapter.isEnd() && submissions == 1, "old EOF blocked " + mode);
+        });
+    }
+
     static void run(Mode mode) throws Exception {
         var task = new FutureTask<>(() -> new PagingSmoke(mode));
         Platform.runLater(task);
         var p = task.get(10, TimeUnit.SECONDS);
         try {
             fx(p::trigger);
+            if (p.renew()) p.newQuery();
             if (mode != Mode.LEGACY && mode != Mode.REJECT) {
                 await(p.entered);
                 fx(p::busy);
