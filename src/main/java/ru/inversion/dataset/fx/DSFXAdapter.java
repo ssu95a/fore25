@@ -1207,6 +1207,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     }
 
     public void refreshCurrentRowFromDB() {
+        if (query != null) return;
         OptIn request = refresh;
         if (request != null) {
             startQuery(request.form(), true, false, request.completion(), Operation.REFRESH);

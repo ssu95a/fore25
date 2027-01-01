@@ -64,7 +64,7 @@ public final class PagingSmoke {
     }
 
     final class Data extends SQLDataSet<String> {
-        int calls, reads, sql, opens, closes, removals;
+        int calls, reads, refreshes, sql, opens, closes, removals;
         final Reader reader = new Reader();
         Reader next;
         final class Reader implements ISQLDataReader<String> {
@@ -91,6 +91,7 @@ public final class PagingSmoke {
         @Override public List<String> getRows() { return rows(); }
         @Override public int getCurrentRowNum() { access(); return super.getCurrentRowNum(); }
         @Override public boolean setCurrentRowNum(int index) { access(); return super.setCurrentRowNum(index); }
+        @Override public void refreshCurrentRowFromDB(boolean dependent) { refreshes++; }
         @Override public void executeQuery(boolean all) {
             sql++;
             if (renew()) dataReader = next = new Reader();
@@ -189,6 +190,13 @@ public final class PagingSmoke {
         check(table.getItems() != rows && writes == 0 && form.getState() == StateEnum.WAIT, "not detached");
         mixed();
         check(!adapter.executeJInvQuery(new Form(), false, e -> callbacks++), "competing query");
+        if (mode == Mode.PAGE) {
+            check(owned && rows.isSuspended(), "paging worker not holding rows");
+            adapter.refreshCurrentRowFromDB(); // refresh opt-in deliberately disabled
+            check(source.refreshes == 0 && source.sql == 0, "legacy refresh entered busy dataset: " + source.refreshes);
+            check(owned && rows.isSuspended() && table.getItems() != rows && form.getState() == StateEnum.WAIT,
+                    "refresh disturbed paging");
+        }
         if (mode == Mode.READ_ONLY) table.setReadOnly(false);
         else if (mode == Mode.EDITABLE) table.setEditable(true);
         else if (stale()) table.setItems(replacement);
