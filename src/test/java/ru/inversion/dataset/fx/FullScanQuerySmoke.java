@@ -21,11 +21,12 @@ public final class FullScanQuerySmoke {
         DIRECT, BELOW, LIMIT, ABOVE, SORT_LIMIT, SORT_ABOVE, CUSTOM, INVERTED,
         NO, DISMISS, CHECK_ERROR, COUNT_ERROR, PROMPT_ERROR, SQL_ERROR,
         REJECT_CHECK, REJECT_SQL, CLOSE_CHECK, STALE_CHECK, CLOSE_BEFORE, STALE_BEFORE,
-        CLOSE_PROMPT, STALE_PROMPT, CLOSE_QUEUE, STALE_QUEUE, STALE_CONTROLLER_QUEUE, CLOSE_SQL
+        CLOSE_PROMPT, STALE_PROMPT, CLOSE_QUEUE, STALE_QUEUE, STALE_CONTROLLER_QUEUE, CLOSE_SQL, RETIRE_PROMPT, RETIRE_QUEUE
     }
 
     final Mode mode;
-    final Form form = new Form();
+    final IFormStateListener form;
+    int removals;
     final DataSetObservableList<String> rows = new DataSetObservableList<>();
     final DataSetObservableList<String> replacement = new DataSetObservableList<>();
     final Label label = new Label("old");
@@ -37,6 +38,10 @@ public final class FullScanQuerySmoke {
     final List<String> trace = new CopyOnWriteArrayList<>();
     final ViewContext context = new ViewContext(new javafx.stage.Stage());
     final JInvFXFormController<String> controller = new JInvFXFormController<>() {
+        @Override public void removeWaitAction(ru.inversion.fx.form.action.JInvAction action) {
+            removals++;
+            super.removeWaitAction(action);
+        }
         @Override public ViewContext getViewContext() { return context; }
     };
     final javafx.beans.property.SimpleObjectProperty<JInvFXFormController<?>> owner =
@@ -78,7 +83,26 @@ public final class FullScanQuerySmoke {
         await(release);
     }
 
+    boolean retiring() { return mode == Mode.RETIRE_PROMPT || mode == Mode.RETIRE_QUEUE; }
+
+    void retireFormWait() {
+        // Isolate the exact internalActionsOnClose hook from preferences and window cleanup.
+        try {
+            var retire = FormWait.class.getDeclaredMethod("retire");
+            retire.setAccessible(true);
+            retire.invoke(controller.getFormWait());
+        } catch (ReflectiveOperationException ex) {
+            throw new AssertionError(ex);
+        }
+        check(table.getController() == controller && table.getProperties().get(
+                DSFXAdapter.PROPERTY_DATA_SET_ADAPTER) == adapter && !result.isDone(), "owner changed");
+    }
+
     void interrupt() {
+        if (retiring()) {
+            retireFormWait();
+            return;
+        }
         if (closing()) {
             adapter.close();
             adapter.close();
@@ -182,7 +206,7 @@ public final class FullScanQuerySmoke {
             prompts++;
             trace.add("prompt");
             if (mode == Mode.PROMPT_ERROR) throw problem;
-            if (mode == Mode.CLOSE_PROMPT || mode == Mode.STALE_PROMPT) interrupt();
+            if (mode == Mode.CLOSE_PROMPT || mode == Mode.STALE_PROMPT || mode == Mode.RETIRE_PROMPT) interrupt();
             // The production yes/no dialog maps both No and window close to false.
             return mode != Mode.NO && mode != Mode.DISMISS;
         }
@@ -192,7 +216,7 @@ public final class FullScanQuerySmoke {
             if (phase == 1 && mode == Mode.REJECT_CHECK || phase == 2 && mode == Mode.REJECT_SQL)
                 throw new RejectedExecutionException("phase " + phase);
             ThreadPoolManager.getInstance().fixedExecutor().execute(() -> {
-                if (phase == 2 && (mode == Mode.CLOSE_QUEUE || mode == Mode.STALE_QUEUE || mode == Mode.STALE_CONTROLLER_QUEUE)) barrier();
+                if (phase == 2 && (mode == Mode.CLOSE_QUEUE || mode == Mode.STALE_QUEUE || mode == Mode.STALE_CONTROLLER_QUEUE || mode == Mode.RETIRE_QUEUE)) barrier();
                 job.run();
             });
         }
@@ -200,6 +224,8 @@ public final class FullScanQuerySmoke {
 
     FullScanQuerySmoke(Mode mode) throws Exception {
         this.mode = mode;
+        form = retiring() ? controller : new Form();
+        form.setState(StateEnum.ACTIVE);
         rows.add("old");
         source = new Source();
         check(source.setCurrentRowNum(0), "initial cursor");
@@ -211,7 +237,7 @@ public final class FullScanQuerySmoke {
         adapter.bindTable(source, table, false);
         adapter.bindControl(label, null, row -> row, 0);
         label.textProperty().addListener(obs -> writes.incrementAndGet());
-        form.state.addListener(obs -> waits++);
+        form.stateProperty().addListener(obs -> waits++);
         table.itemsProperty().addListener(obs -> items++);
         table.getProperties().addListener((javafx.collections.MapChangeListener<Object,Object>) c -> {
             if (c.getValueRemoved() == adapter) {
@@ -232,20 +258,24 @@ public final class FullScanQuerySmoke {
         check(waits == 0 && items == 0 && checks == 0 && callbacks == 0, "early effects");
         check(adapter.executeJInvQuery(form, mode.ordinal() % 2 == 0, error -> {
             callbacks++;
-            if (!Platform.isFxApplicationThread() || rows.isSuspended() || waits != 2
-                    || form.getState() != StateEnum.ACTIVE || queries > 0 && !returned)
+            if (!Platform.isFxApplicationThread() || rows.isSuspended() || waits != (retiring() ? 1 : 2)
+                    || (!retiring() && form.getState() != StateEnum.ACTIVE) || queries > 0 && !returned)
                 result.completeExceptionally(new AssertionError("early completion"));
             else result.complete(error);
         }), "configured BigTable refused " + mode);
     }
 
     void verify(Throwable failure) {
-        boolean cancelled = mode == Mode.NO || mode == Mode.DISMISS || stale()
+        boolean cancelled = retiring() || mode == Mode.NO || mode == Mode.DISMISS || stale()
                 || closing() && mode != Mode.CLOSE_SQL;
         boolean rejected = mode == Mode.REJECT_CHECK || mode == Mode.REJECT_SQL;
         boolean error = mode.name().endsWith("_ERROR");
         boolean sql = !cancelled && !rejected && (!error || mode == Mode.SQL_ERROR);
-        check(callbacks == 1 && waits == 2 && !rows.isSuspended(), "once");
+        if (retiring()) {
+            check(queries == 0 && resets == 0, mode + " late SQL=" + queries + " resets=" + resets);
+            check(removals == 1 && submissions == (mode == Mode.RETIRE_PROMPT ? 1 : 2), "WAIT removal/phase");
+        }
+        check(callbacks == 1 && waits == (retiring() ? 1 : 2) && !rows.isSuspended(), "once");
         check(cancelled ? failure instanceof CancellationException :
                 rejected ? failure instanceof RejectedExecutionException :
                 error ? failure == problem : failure == null, mode + " failure " + failure);
@@ -263,13 +293,16 @@ public final class FullScanQuerySmoke {
             default -> prompt();
         };
         check(prompts == (asked ? 1 : 0), "prompt count " + trace);
-        if (closing() || stale()) {
+        if (closing() || stale() || retiring()) {
             check(adapter.getDataSet() == null && !table.getProperties().containsKey(DSFXAdapter.PROPERTY_DATA_SET_ADAPTER)
                     && writes.get() == 0 && table.getItems() != rows, "terminal");
             check(markerReleases == 1, "marker order");
             if (stale() && mode != Mode.STALE_CONTROLLER_QUEUE)
                 check(table.getItems() == replacement, "replacement");
         } else {
+            check(adapter.getDataSet() == source && markerReleases == 0
+                    && table.getProperties().get(DSFXAdapter.PROPERTY_DATA_SET_ADAPTER) == adapter,
+                    "normal WAIT release retired the adapter");
             check(table.getItems() == rows && writes.get() == (sql ? 1 : 0)
                     && label.getText().equals(sql ? "new" : "old"), "projection " + label.getText());
             adapter.close();
@@ -282,7 +315,7 @@ public final class FullScanQuerySmoke {
         var probe = task.get(10, TimeUnit.SECONDS);
         fx(probe::start);
         if (EnumSet.of(Mode.CLOSE_CHECK, Mode.STALE_CHECK, Mode.CLOSE_QUEUE,
-                Mode.STALE_QUEUE, Mode.STALE_CONTROLLER_QUEUE, Mode.CLOSE_SQL).contains(mode)) {
+                Mode.STALE_QUEUE, Mode.STALE_CONTROLLER_QUEUE, Mode.CLOSE_SQL, Mode.RETIRE_QUEUE).contains(mode)) {
             try {
                 await(probe.entered);
                 fx(() -> {

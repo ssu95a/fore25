@@ -1426,8 +1426,18 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                     && view.getSelectionModel().selectedIndexProperty() == selectionIndex;
         }
 
+        private boolean releasingWait;
+
+        private void waitRetired() {
+            // FormWait also retires the registration on our own normal release.
+            synchronized (DSFXAdapter.this) {
+                if (!releasingWait && query == this) closing = true;
+            }
+        }
+
         boolean prepare(IFormStateListener form) {
-            releaseWait = FormWait.acquire(form, new ru.inversion.fx.form.action.JInvAction(), null);
+            releaseWait = FormWait.acquire(form, new ru.inversion.fx.form.action.JInvAction(),
+                    scan == null ? null : this::waitRetired);
             if (!current(rows) || form.getState() != StateEnum.WAIT)
                 throw new IllegalStateException("Query preparation interrupted");
             if (jinv && !configurationCurrent()) return false;
@@ -1592,7 +1602,10 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             if (scan != null && suspended) cleanup(this::unwatch);
             cleanup(this::restore);
             // ACTIVE listeners run synchronously. Keep admission closed through WAIT release.
-            if (releaseWait != null) cleanup(releaseWait);
+            if (releaseWait != null) {
+                releasingWait = true;
+                cleanup(releaseWait);
+            }
             synchronized (DSFXAdapter.this) {
                 // WAIT listeners can also replace items or transfer table ownership.
                 if (!current(rows)) cleanup(DSFXAdapter.this::retireAttachment);
