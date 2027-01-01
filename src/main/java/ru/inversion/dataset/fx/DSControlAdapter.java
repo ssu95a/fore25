@@ -20,6 +20,7 @@ import ru.inversion.meta.IEntityProperty;
 import ru.inversion.utils.S;
 
 import java.util.*;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import static ru.inversion.dataset.DataSetRowEvent.RowOperationEnum.UPDATE;
@@ -457,11 +458,15 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
     }
 
     /** Final synchronous FX projection after exclusive source ownership returns. */
-    final void projectCurrentRow(IDataSet<T> source, T row) {
-        project(source, attachmentRevision, row, true);
+    final void projectCurrentRow(IDataSet<T> source, T row, BooleanSupplier current) {
+        project(source, attachmentRevision, row, true, current);
     }
 
     private void project(Object source, long revision, T row, boolean navigation) {
+        project(source, revision, row, navigation, () -> true);
+    }
+
+    private void project(Object source, long revision, T row, boolean navigation, BooleanSupplier current) {
         long started = fxEvent;
         for (int i = 0; started == fxEvent && isCurrentAttachment(source, revision) && ownsProjection()
                 && i < controlList.size(); i++) {
@@ -470,6 +475,7 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
             var props = properties(component);
             if (props != null && props.get(PROPERTY_DATA_SET_ADAPTER) != this) continue;
             Callback<T, ?> callback = binding.getClbk();
+            if (!current.getAsBoolean()) return;
             Object value = navigation && row == null ? null : callback.call(row);
 
             // A callback can synchronously close/rebind the adapter.
@@ -478,7 +484,8 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
                     || i >= controlList.size()
                     || controlList.get(i) != binding
                     || binding.getComponent() != component
-                    || binding.getClbk() != callback) {
+                    || binding.getClbk() != callback
+                    || !current.getAsBoolean()) {
                 return;
             }
             Controls.setValue(component, value);

@@ -17,7 +17,7 @@ import ru.inversion.fx.form.controls.JInvTable;
 import static ru.inversion.dataset.fx.ExclusiveQuerySmoke.*;
 
 public final class JInvQuerySmoke {
-    enum Case { PAGE, ALL, EMPTY, INVALID, ERROR, CLOSE, REJECT }
+    enum Case { PAGE, ALL, EMPTY, INVALID, ERROR, CLOSE, ITEMS, MODEL, REJECT }
 
     static final class Rows extends ArrayDataSet<String> {
         final CountDownLatch cleanup = new CountDownLatch(1);
@@ -77,6 +77,14 @@ public final class JInvQuerySmoke {
     }
 
     final JInvTable<String> view = new JInvTable<>();
+    final Label secondLabel = new Label("untouched");
+    int secondCalls;
+    boolean markerHeld;
+
+    boolean replacing() {
+        return source.mode == Case.ITEMS || source.mode == Case.MODEL;
+    }
+
     final Label label = new Label("initial");
     final DSFXAdapter<String> adapter = new DSFXAdapter<>();
     final Form form = new Form();
@@ -96,8 +104,16 @@ public final class JInvQuerySmoke {
         adapter.bindTable(source, view, false);
         adapter.bindControl(label, null, row -> {
             projections++;
+            if (mode == Case.ITEMS) view.setItems(replacement);
+            if (mode == Case.MODEL)
+                view.setSelectionModel(new javafx.scene.control.TableView<String>().getSelectionModel());
+            markerHeld = view.getProperties().get(DSFXAdapter.PROPERTY_DATA_SET_ADAPTER) == adapter;
             return row;
         }, 0);
+        if (replacing()) adapter.bindControl(secondLabel, null, row -> {
+            secondCalls++;
+            return row;
+        }, 1);
         label.textProperty().addListener(obs -> {
             writes.incrementAndGet();
             if (!Platform.isFxApplicationThread()) wrongThread.incrementAndGet();
@@ -173,7 +189,8 @@ public final class JInvQuerySmoke {
                     callbacks++;
                     if (!Platform.isFxApplicationThread() || rows.isSuspended()
                             || form.getState() != StateEnum.ACTIVE || mode != Case.REJECT && !source.finished
-                            || mode != Case.CLOSE && (view.getItems() != rows || writes.get() != 1))
+                            || replacing() && adapter.getDataSet() != null
+                            || !replacing() && mode != Case.CLOSE && (view.getItems() != rows || writes.get() != 1))
                         result.completeExceptionally(new AssertionError("completion ordering"));
                     else result.complete(failure);
                 }), "ordinary JInvTable refused: " + mode);
@@ -211,6 +228,16 @@ public final class JInvQuerySmoke {
                         && label.getProperties().get(DSFXAdapter.PROPERTY_DATA_SET_ADAPTER) == next
                         && view.getSelectionModel().getSelectedIndex() == 1
                         && writes.get() == 1 && "new stale".equals(label.getText()), "close handoff");
+                return;
+            }
+            if (replacing()) {
+                check(projections == 1 && markerHeld && writes.get() == 0 && secondCalls == 0
+                        && "initial".equals(label.getText()) && "untouched".equals(secondLabel.getText()),
+                        mode + " stale writes=" + writes.get() + " second callbacks=" + secondCalls);
+                check(!view.getProperties().containsKey(DSFXAdapter.PROPERTY_DATA_SET_ADAPTER)
+                        && !label.getProperties().containsKey(DSFXAdapter.PROPERTY_DATA_SET_ADAPTER)
+                        && !secondLabel.getProperties().containsKey(DSFXAdapter.PROPERTY_DATA_SET_ADAPTER),
+                        "ownership retained");
                 return;
             }
             int expected = switch (mode) {

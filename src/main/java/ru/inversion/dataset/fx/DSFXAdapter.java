@@ -1434,7 +1434,8 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             boolean valid = cursor >= 0 && cursor < rows.size();
             if (valid) view.getSelectionModel().clearAndSelect(cursor);
             else view.getSelectionModel().clearSelection();
-            if (jinv && current(rows)) projectCurrentRow(source, valid ? rows.get(cursor) : null);
+            if (jinv && current(rows))
+                projectCurrentRow(source, valid ? rows.get(cursor) : null, () -> query == this && current(rows));
         }
 
         void cleanup(Runnable step) {
