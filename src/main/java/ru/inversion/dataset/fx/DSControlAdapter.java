@@ -60,6 +60,10 @@ public class DSControlAdapter<T> implements IDataSetRowListener<T>, IDataSetNavi
     private volatile long attachmentRevision;
     private volatile boolean closed;
 
+    final void invalidateProjection() {
+        attachmentRevision++;
+    }
+
     // DSFXAdapter installs its DataSet directly.
     final void requireOpenAdapter() {
         if (closed) {

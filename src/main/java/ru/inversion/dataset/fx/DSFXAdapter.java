@@ -397,7 +397,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         }
 
         private boolean current(IDataSet<T> source) {
-            return source != null && dataSet == source && swappingScrollBinding == this && ownsProjection();
+            return query == null && source != null && dataSet == source && swappingScrollBinding == this && ownsProjection();
         }
 
         private void selectLastIfCurrent() {
@@ -488,7 +488,10 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                     if (!scrollBinding.current(dataSet)) return;
                     eof.set(isEof);
                     if (!isEof && scrollBinding.current(dataSet)) {
-                        Platform.runLater(scrollBinding::selectLastIfCurrent);
+                        long revision = workerAttachmentRevision;
+                        Platform.runLater(() -> {
+                            if (revision == workerAttachmentRevision) scrollBinding.selectLastIfCurrent();
+                        });
                     }
                 } catch ( DataSetException ex ) {
                     JInvErrorService.handleException( tableView.getScene().getWindow(), ex );
@@ -520,7 +523,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         requireTableOwner();
         selectionListener = (observable, oldValue, newValue) -> {
             int index = newValue.intValue();
-            if( !insideInSetTableSelection && this.dataSet != null
+            if( query == null && !insideInSetTableSelection && this.dataSet != null
                 && index >= 0 && index < this.tableView.getItems().size() )
                 refreshCurrentRow();
         };
@@ -575,7 +578,11 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
     /** */
     @Override
-    public void close() {
+    public synchronized void close() {
+        if (query != null) {
+            query.closing = true;
+            return;
+        }
         IDataSet<T> previous = dataSet;
         if (previous != null) workerAttachmentRevision++;
         try {
@@ -1085,13 +1092,15 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
     @Override
     public void dataSetChanged( DataSetEvent e ) {
+        if (query != null) return;
         IDataSet<T> attachment = dataSet;
         if (attachment == null || e.getSource() != attachment || !e.isAfter()) return;
         updateEmptyProperty();
 
         if (e.getEventType() == DataSetEvent.DataSetEventType.EXECUTE) {
+            long revision = workerAttachmentRevision;
             Platform.runLater(() -> {
-                if (dataSet == attachment && ownsProjection())
+                if (revision == workerAttachmentRevision && dataSet == attachment && ownsProjection())
                     refresh();
             });
         }
@@ -1100,6 +1109,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     /** */
     @Override
     public void navigated(DataSetNavigationEvent<T> e) {
+        if (query != null) return;
 
         if (dataSet == null || e.getSource() != dataSet) return;
         if( !insideInSetCurrentRow ) {
@@ -1112,6 +1122,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     /** */
     @Override
     public void rowOperation( DataSetRowEvent<T> event ) {
+        if (query != null) return;
         if (dataSet == null || event.getSource() != dataSet) return;
         updateEmptyProperty();
         if (event.getSource() != dataSet) return;
@@ -1245,6 +1256,119 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     /** */
     public void setEnableMark(boolean enableMark) {
         this.enableMarkProperty.set(enableMark);
+    }
+
+    private volatile Query query;
+
+    /**
+     * FX-only opt-in for one exclusively owned source and one plain table.
+     * Caller guarantees stable row storage, no master/detail, other consumers,
+     * outstanding operations, editing or external access until completion.
+     * Business listeners must be worker-safe. Keep FX and the pool alive.
+     * False means no admission and no callback. Admission includes submission
+     * failure, which can complete synchronously on FX.
+     */
+    boolean executeExclusiveQuery(IFormStateListener form, Consumer<Throwable> completion) {
+        if (!Platform.isFxApplicationThread()) throw new IllegalStateException("FX thread required");
+        java.util.Objects.requireNonNull(completion);
+        Query operation;
+        synchronized (this) {
+            if (query != null || dataSet == null || tableView == null || !ownsProjection()
+                    || !controlList.isEmpty() || isEnableMark() || tableView.isEditable()
+                    || tableView.itemsProperty().isBound() || tableView.getSelectionModel() == null
+                    || tableView.getSelectionModel().selectedIndexProperty() != selectionIndex
+                    || form.getFormWait() == null || form.getState() != StateEnum.ACTIVE
+                    || !(tableView.getItems() instanceof DataSetObservableList<T> rows)
+                    || rows.isSuspended() || rows.isPublishing() || dataSet.getRows() != rows)
+                return false;
+            emptyProperty();
+            operation = new Query(rows, completion);
+            query = operation;
+            workerAttachmentRevision++;
+            invalidateProjection();
+        }
+        operation.start(form);
+        return true;
+    }
+
+    private final class Query {
+        final IDataSet<T> source = dataSet;
+        final TableView<T> view = tableView;
+        final ObservableList<T> detached = FXCollections.observableArrayList();
+        final DataSetObservableList<T> rows;
+        final Consumer<Throwable> completion;
+        volatile boolean closing;
+        Runnable releaseWait;
+        boolean suspended;
+        Throwable failure;
+
+        Query(DataSetObservableList<T> rows, Consumer<Throwable> completion) {
+            this.rows = rows;
+            this.completion = completion;
+        }
+
+        boolean current(ObservableList<T> expected) {
+            return !closing && ownsProjection() && view.getItems() == expected
+                    && !view.itemsProperty().isBound() && view.getSelectionModel() != null
+                    && view.getSelectionModel().selectedIndexProperty() == selectionIndex;
+        }
+
+        void start(IFormStateListener form) {
+            try {
+                releaseWait = FormWait.acquire(form, new ru.inversion.fx.form.action.JInvAction(), null);
+                if (!current(rows) || form.getState() != StateEnum.WAIT)
+                    throw new IllegalStateException("Query preparation interrupted");
+                view.setItems(detached);
+                if (!current(detached)) throw new IllegalStateException("Table detached");
+                rows.suspend();
+                suspended = true;
+                ru.inversion.fx.app.ThreadPoolManager.getInstance().fixedExecutor().execute(() -> {
+                    try {
+                        source.executeQuery();
+                    } catch (Throwable error) {
+                        failure = error;
+                    } finally {
+                        Platform.runLater(this::finish);
+                    }
+                });
+            } catch (Throwable error) {
+                failure = error;
+                finish();
+            }
+        }
+
+        void restore() {
+            if (suspended) rows.resume();
+            if (!current(detached)) return;
+            updateEmptyProperty();
+            int cursor = source.getCurrentRowNum();
+            if (!current(detached)) return;
+            view.setItems(rows);
+            if (!current(rows)) return;
+            if (cursor >= 0 && cursor < rows.size())
+                view.getSelectionModel().clearAndSelect(cursor);
+            else
+                view.getSelectionModel().clearSelection();
+        }
+
+        void cleanup(Runnable step) {
+            try {
+                step.run();
+            } catch (Throwable error) {
+                if (failure == null) failure = error;
+                else if (failure != error) failure.addSuppressed(error);
+            }
+        }
+
+        void finish() {
+            cleanup(this::restore);
+            synchronized (DSFXAdapter.this) {
+                query = null;
+                if (closing) cleanup(DSFXAdapter.this::close);
+            }
+            if (releaseWait != null) cleanup(releaseWait);
+            completion.accept(failure);
+        }
     }
 
     /** */
@@ -1409,6 +1533,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     /** */
     public void executeQuery(BiConsumer< Boolean, Throwable> clb, IFormStateListener stateListener, boolean parallel, boolean readAllRecords ) {
 
+        if (query != null) throw new IllegalStateException("Exclusive query in progress");
         if( getDataSet() == null ) {
             return;
         }
@@ -1495,6 +1620,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
     /** Обновление записи */
     public void refreshRow(int index) {
+        if (query != null) return;
         var attachment = dataSet;
         long revision = workerAttachmentRevision;
         if (attachment == null) return;
@@ -1522,8 +1648,9 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     private void positionRow(int index, IDataSet<T> attachment) {
         if (attachment == null)
             return;
+        long revision = workerAttachmentRevision;
         Platform.runLater(() -> {
-            if (dataSet != attachment || !ownsProjection())
+            if (revision != workerAttachmentRevision || dataSet != attachment || !ownsProjection())
                 return;
 
             //rowList.refresh();
@@ -1543,7 +1670,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                     tableView.scrollTo(index);
                 }
 
-                if (dataSet != attachment || !ownsProjection()) return;
+                if (revision != workerAttachmentRevision || dataSet != attachment || !ownsProjection()) return;
                 if( tableView.getSelectionModel() != null ) {
                     boolean previous = insideInSetTableSelection;
                     insideInSetTableSelection = true;
@@ -1661,6 +1788,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     /** */
     @Override
     public void markAction(DataSetMarkEvent<T> event) {
+        if (query != null) return;
         if( event.getIndex() != -1 ) {
             refreshRow( event.getIndex() );
             //tableView.requestFocus();
@@ -1751,7 +1879,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
     /** */
     private void refreshCurrentRow() {
-        if (dataSet == null || !ownsProjection()) return;
+        if (query != null || dataSet == null || !ownsProjection()) return;
 
         insideInSetCurrentRow = true;
 
