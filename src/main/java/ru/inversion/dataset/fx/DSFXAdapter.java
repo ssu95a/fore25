@@ -1789,15 +1789,33 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             }
         }
 
+        boolean filterApplied;
+        boolean uncertainRows;
+
         void applyFilter() {
+            Object[] previous = null;
             try {
+                requireAdmission();
+                previous = rows.toArray();
                 requireAdmission();
                 // After admission, changing the filter commits us to reading its rows once.
                 // Cancellation still suppresses RET_OK, but must not strand the old rows.
                 applyFilterValues((ISQLDataSet<?>) source, filter.values);
+                filterApplied = true;
                 source.executeQuery(false);
             } catch (Throwable error) {
                 failure = error;
+                if (filterApplied) {
+                    // SQLDataSet can fail before clearing the old result. A reused row cannot
+                    // safely be attributed to this query, even when its values compare equal.
+                    uncertainRows = true;
+                    Object[] original = previous;
+                    cleanup(() -> {
+                        var old = new java.util.IdentityHashMap<Object, Boolean>();
+                        for (Object row : original) old.put(row, true);
+                        uncertainRows = rows.stream().anyMatch(old::containsKey);
+                    });
+                }
             } finally {
                 Platform.runLater(this::finish);
             }
@@ -1866,7 +1884,15 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             if (suspended) rows.resume();
             if (!current(detached) || invalidated || (scan != null && !(kind == Operation.QUERY ? configurationCurrent() : scanConfigurationCurrent()))) return;
             // The property describes the actual rows, independently of dialog acceptance.
-            if (filter != null && suspended && failure == null) {
+            if (uncertainRows) {
+                // Leave the empty list detached. finish() retires the binding after WAIT.
+                // Do not clear the caller's DataSet or present old rows under a new filter.
+                view.getProperties().remove(JInvTable.PROPERTY_FILTER);
+                if (current(detached)) emptyProperty.set(true);
+                if (current(detached)) projectCurrentRow(source, null, () -> current(detached));
+                return;
+            }
+            if (filterApplied) {
                 view.getProperties().put(JInvTable.PROPERTY_FILTER, filter.display);
                 if (!current(detached)) return;
             }
