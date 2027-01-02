@@ -12,10 +12,17 @@ import static ru.inversion.dataset.fx.ExclusiveQuerySmoke.*;
 import static ru.inversion.fx.form.AbstractBaseController.FormReturnEnum.RET_OK;
 
 public final class F7Smoke {
-    enum Mode { LEGACY, LEGACY_BUSY, CANCEL_MUTATED, APPLY, RESET, LIST, CANCEL_WAIT, REJECT, FILTER_ERROR, QUERY_ERROR, QUERY_UNCHANGED, QUERY_CLEAR, QUERY_PARTIAL,
+    enum Mode { RECOVER_INTERNAL, RECOVER_PUBLIC, RECOVER_REJECT, RECOVER_CLOSE, RECOVER_STALE, RECOVER_MODE, RECOVER_CLOSE_READING, RECOVER_STALE_READING, LEGACY, LEGACY_BUSY, CANCEL_MUTATED, APPLY, RESET, LIST, CANCEL_WAIT, REJECT, FILTER_ERROR, QUERY_ERROR, QUERY_UNCHANGED, QUERY_CLEAR, QUERY_PARTIAL,
         CANCEL_BEFORE, CANCEL_AFTER, CLOSE_BEFORE, CLOSE_AFTER, MODE_BEFORE, MODE_AFTER,
         STALE_BEFORE, STALE_AFTER, BIG, CUSTOM, LEGACY_FIND }
     final Mode mode;
+    boolean reading() { return mode.name().endsWith("_READING"); }
+    boolean recovery() { return mode.name().startsWith("RECOVER_"); }
+    final CountDownLatch queued = new CountDownLatch(1);
+    final CountDownLatch allow = new CountDownLatch(1);
+    final BlockingQueue<Throwable> outcomes = new LinkedBlockingQueue<>();
+    final Throwable success = new Throwable("success");
+    int recoveryJobs;
     final List<String> mutableValues = new java.util.ArrayList<>(List.of("abc","def"));
     final Form form = new Form();
     final DataSetObservableList<String> rows = new DataSetObservableList<>();
@@ -93,12 +100,48 @@ public final class F7Smoke {
                 job.run();
             });
         }
-        @Override public void executeQuery() { data.legacyQueries++; }
+        @Override public void executeQuery() {
+            if (recovery()) super.executeQuery();
+            else data.legacyQueries++;
+        }
+        void submitRecovery(Runnable job) {
+            recoveryJobs++;
+            if (recoveryJobs == 1 && mode == Mode.RECOVER_REJECT) throw new RejectedExecutionException();
+            ThreadPoolManager.getInstance().fixedExecutor().execute(() -> {
+                if (recoveryJobs == 1 && (mode == Mode.RECOVER_CLOSE || mode == Mode.RECOVER_STALE
+                        || mode == Mode.RECOVER_MODE)) {
+                    queued.countDown();
+                    await(allow);
+                }
+                job.run();
+            });
+        }
     }
 
     final class Data extends SQLDataSet<String> {
         int filters, clears, queries, legacyQueries, competitors, removals;
         String activeFilter = "old";
+        final List<String> sqlFilters = new java.util.ArrayList<>();
+        // Run the real SQLDataSet startup/rollback logic with an offline reader.
+        void readerQuery() throws DataSetException {
+            dataReader = new ISQLDataReader<>() {
+                public void executeQuery(IParameters parameters) throws DataSetException {
+                    var predicates = predicates().values();
+                    String sql = predicates.size() == 1 ? predicates.iterator().next().getFilterStr() : "UNFILTERED";
+                    sqlFilters.add(sql);
+                    if (reading() && queries == 2 && rows.isSuspended()) {
+                        queued.countDown();
+                        await(allow);
+                    }
+                    if (queries == 1 || mode == Mode.RECOVER_PUBLIC && queries == 2 && rows.isSuspended()) throw problem;
+                }
+                public List<String> getNextPage(int size) { return List.of("row:" + sqlFilters.getLast()); }
+                public boolean isEOF() { return false; }
+                public void close() {}
+            };
+            needReCreateReader.setValue(false);
+            super.executeQuery(false);
+        }
         boolean snapshot;
         void access() { if (owned && Platform.isFxApplicationThread()) violations++; }
         @Override public int getTotalRowCount() { return 2; }
@@ -118,6 +161,11 @@ public final class F7Smoke {
         @Override public Class<String> getRowClass() { return String.class; }
         @Override protected List<String> rows() { access(); return F7Smoke.this.rows; }
         @Override public List<String> getRows() { return rows(); }
+        // AbstractDataSetBase.clear writes its private list; this fixture supplies rows() instead.
+        @Override public void clear() {
+            super.clear();
+            rows().clear();
+        }
         @Override public int getCurrentRowNum() { access(); return super.getCurrentRowNum(); }
         @Override public boolean setCurrentRowNum(int index) { access(); return super.setCurrentRowNum(index); }
         @Override public void removeDataSetListener(IDataSetListener listener) {
@@ -132,6 +180,11 @@ public final class F7Smoke {
             if (Platform.isFxApplicationThread()) return 1;
             owned = true;
             check(rows.isSuspended() && !Thread.holdsLock(adapter), "filter ownership");
+            if (recovery()) {
+                int id = super.setFilter(values, execute, refresh);
+                check(predicates().get(id).isPre(), "missing pending predicate");
+                return id;
+            }
             if (mode == Mode.FILTER_ERROR) { owned = false; throw problem; }
             snapshot = values.isEmpty() || values.size() == 1 && !(values.get(0) instanceof F7FilterItem)
                     && "NAME".equals(values.get(0).getColumn()) && "abc".equals(values.get(0).getValue())
@@ -149,6 +202,12 @@ public final class F7Smoke {
         @Override public void executeQuery(boolean all) throws DataSetException {
             queries++;
             try {
+                if (recovery()) {
+                    if (queries == 1) barrier();
+                    if (!rows.isSuspended()) violations++;
+                    readerQuery();
+                    return;
+                }
                 check(!all && !Platform.isFxApplicationThread() && rows.isSuspended(), "query contract");
                 if (queries == 2 && mode == Mode.QUERY_PARTIAL) throw problem;
                 if (queries >= 2 && brokenReader()) {
@@ -217,6 +276,7 @@ public final class F7Smoke {
         callbacks++;
         if (owned || rows.isSuspended() || !Platform.isFxApplicationThread() || form.getState() != StateEnum.ACTIVE)
             violations++;
+        if (recovery() && callbacks > 1) outcomes.add(error == null ? success : error);
         done.complete(error);
     }
 
@@ -340,6 +400,83 @@ public final class F7Smoke {
         }
     }
 
+    void refresh() {
+        controller.onRefreshData(adapter);
+        check(form.getState() == StateEnum.WAIT || !outcomes.isEmpty(), "public refresh bypassed ownership");
+    }
+
+    void checkInvalid() {
+        check(data.predicates().isEmpty() && table.getItems().isEmpty() && table.getItems() != rows
+                && !table.getProperties().containsKey(JInvTable.PROPERTY_FILTER)
+                && form.getState() == StateEnum.ACTIVE && !rows.isSuspended(), "failed startup retained result");
+        pageDown();
+        check(!paged.isDone() && data.competitors == 0, "reader exposed");
+    }
+
+    void recover(Throwable first) throws Exception {
+        fx(() -> {
+            check(first != null && data.queries == 1 && callbacks == 1 && data.sqlFilters.size() == 1
+                    && data.sqlFilters.getFirst().contains("abc"), "startup " + data.sqlFilters + " " + first);
+            checkInvalid();
+            if (mode == Mode.RECOVER_INTERNAL) {
+                check(adapter.executeJInvQuery(form, false, e -> outcomes.add(e == null ? success : e)), "internal");
+            } else refresh();
+        });
+        if (reading() || mode == Mode.RECOVER_STALE || mode == Mode.RECOVER_CLOSE || mode == Mode.RECOVER_MODE) {
+            try {
+                await(queued);
+                fx(() -> {
+                    if (mode == Mode.RECOVER_STALE || mode == Mode.RECOVER_STALE_READING) table.setItems(replacement);
+                    if (mode == Mode.RECOVER_CLOSE || mode == Mode.RECOVER_CLOSE_READING) adapter.close();
+                    check(releases == 0 && callbacks == 1 && data.removals == 0, "early cleanup");
+                    if (mode == Mode.RECOVER_MODE) table.setReadOnly(false);
+                });
+            } finally { allow.countDown(); }
+        }
+        Throwable result = outcomes.poll(10, TimeUnit.SECONDS);
+        if (reading() || mode == Mode.RECOVER_CLOSE || mode == Mode.RECOVER_STALE) {
+            check(result instanceof CancellationException, "terminal error");
+            fx(() -> check(data.queries == (reading() ? 2 : 1) && data.filters == data.queries
+                    && releases == 1 && data.removals == 1 && callbacks == 2 && !rows.isSuspended()
+                    && table.getItems() != rows && !table.getProperties().containsKey(JInvTable.PROPERTY_FILTER)
+                    && (!mode.name().contains("STALE") || table.getItems() == replacement), "terminal recovery"));
+            return;
+        }
+        if (mode != Mode.RECOVER_INTERNAL) {
+            check(result != null && result != success, "expected recovery failure " + result);
+            if (mode == Mode.RECOVER_REJECT) check(result instanceof RejectedExecutionException, "reject");
+            if (mode == Mode.RECOVER_MODE) check(result instanceof CancellationException, "mode");
+            fx(() -> {
+                checkInvalid();
+                int attempts = mode == Mode.RECOVER_PUBLIC ? 2 : 1;
+                check(data.queries == attempts, "automatic retry");
+                try {
+                    adapter.executeQuery((ok, error) -> violations++, form, false, false);
+                    throw new AssertionError("synchronous bypass");
+                } catch (IllegalStateException refused) {
+                    check(data.queries == attempts && violations == 0, "SQL before refusal");
+                }
+                table.setReadOnly(true);
+                refresh();
+            });
+            result = outcomes.poll(10, TimeUnit.SECONDS);
+        }
+        check(result == success, "explicit recovery " + result);
+        fx(() -> {
+            String predicate = data.sqlFilters.getFirst();
+            check(data.sqlFilters.size() == (mode == Mode.RECOVER_PUBLIC ? 3 : 2)
+                    && data.sqlFilters.stream().allMatch(predicate::equals), "predicate lost " + data.sqlFilters);
+            check(data.filters == data.queries && data.queries == data.sqlFilters.size()
+                    && callbacks == (mode == Mode.RECOVER_INTERNAL ? 1 : 3), "attempt count");
+            check(data.predicates().size() == 1 && data.predicates().values().iterator().next().isFinal()
+                    && table.getItems() == rows && rows.equals(List.of("row:" + predicate))
+                    && table.getSelectionModel().getSelectedIndex() == 0 && rows.getFirst().equals(label.getText())
+                    && "abc".equals(((IFilterItem)((List<?>)table.getProperties().get(JInvTable.PROPERTY_FILTER))
+                        .getFirst()).getValue()) && violations == 0 && ok == 0 && outcomes.isEmpty(), "result " + rows);
+            adapter.close();
+        });
+    }
+
     static void run(Mode mode) throws Exception {
         var task = new FutureTask<>(() -> new F7Smoke(mode));
         Platform.runLater(task);
@@ -381,6 +518,11 @@ public final class F7Smoke {
         } finally { fixture.release.countDown(); }
         if (!fixture.refused() && mode != Mode.LEGACY) {
             Throwable error = fixture.done.get(10, TimeUnit.SECONDS);
+            if (fixture.recovery()) {
+                fixture.recover(error);
+                System.out.println("PASS " + mode);
+                return;
+            }
             fx(() -> fixture.verify(error));
             if (fixture.brokenReader()) {
                 boolean retry = mode == Mode.QUERY_PARTIAL;
@@ -397,7 +539,7 @@ public final class F7Smoke {
                 check(fixture.fresh.get(10, TimeUnit.SECONDS) == null, "fresh query failed");
                 fx(() -> {
                     var saved = (List<?>) fixture.table.getProperties().get(JInvTable.PROPERTY_FILTER);
-                    check(fixture.data.filters == 1 && fixture.data.queries == (retry ? 3 : 2) && fixture.callbacks == 1
+                    check(fixture.data.queries == (retry ? 3 : 2) && fixture.callbacks == 1
                             && fixture.ok == 0 && fixture.table.getItems() == fixture.rows
                             && fixture.rows.equals(List.of("fresh:abc", "current"))
                             && fixture.table.getSelectionModel().getSelectedIndex() == 1

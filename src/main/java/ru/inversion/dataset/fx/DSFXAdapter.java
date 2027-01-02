@@ -1394,7 +1394,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     private OptIn f7;
     // Keep ownership, but expose only an empty projection until an explicit query succeeds.
     private record InvalidResult<E>(DataSetObservableList<E> rows, ObservableList<E> placeholder,
-                                    List<F7FilterItem> display) {}
+                                    List<F7FilterItem> display, List<FilterValue> values) {}
     private volatile InvalidResult<T> invalidResult;
 
     synchronized boolean enableExclusiveF7(IFormStateListener form, Consumer<Throwable> completion) {
@@ -1475,6 +1475,10 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             finally { request.completion().accept(error); }
         };
         return startQuery(request.form(), true, false, completion, Operation.FILTER, null, filter);
+    }
+
+    void submitRecovery(Runnable job) {
+        ru.inversion.fx.app.ThreadPoolManager.getInstance().fixedExecutor().execute(job);
     }
 
     void submitFilter(Runnable job) {
@@ -1569,7 +1573,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         synchronized (this) {
             if (invalidResult != null && (!jinv || kind != Operation.QUERY && kind != Operation.FILTER)) return false;
             DataSetObservableList<T> rows = availableRows(form, jinv);
-            if (rows == null || (filter != null && !standardF7())) return false;
+            if (rows == null || ((filter != null || invalidResult != null) && !standardF7())) return false;
             ScanConfig scan = null;
             if (jinv && ((JInvTable<?>) tableView).isBigTableMode()) {
                 scan = scanConfig((JInvTable<?>) tableView);
@@ -1671,8 +1675,10 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                 else if (filter != null) submitFilter(this::applyFilter);
                 else if (search != null) submitFind(this::rowFinder);
                 else submitPage(this::fetchPage);
+            } else if (recovery != null) {
+                watch();
+                submitRecovery(() -> execute(readAllRecords, false));
             } else if (scan == null) {
-                if (recovery != null) watch();
                 ru.inversion.fx.app.ThreadPoolManager.getInstance().fixedExecutor()
                         .execute(() -> execute(readAllRecords, false));
             } else {
@@ -1682,7 +1688,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         }
 
         boolean configurationCurrent() {
-            return supportsJInvQuery() && scanConfigurationCurrent() && (filter == null || standardF7());
+            return supportsJInvQuery() && scanConfigurationCurrent() && ((filter == null && recovery == null) || standardF7());
         }
 
         boolean scanConfigurationCurrent() {
@@ -1790,6 +1796,9 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         void execute(boolean readAllRecords, boolean reset) {
             try {
                 if (scan != null || recovery != null) requireAdmission();
+                // SQLDataSet removes pending predicates when reader startup fails.
+                // Rebuild the temporary filter from the SQL snapshot, not the dialog display.
+                if (recovery != null) applyFilterValues((ISQLDataSet<?>) source, recovery.values());
                 if (reset) ((XXIDataSet<?>) source).setOrderBy(null);
                 source.executeQuery(readAllRecords);
                 querySucceeded = true;
@@ -1884,7 +1893,8 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                 List<F7FilterItem> display = filterApplied ? filter.display : recovery.display();
                 if (!querySucceeded) {
                     // Neither an empty page nor partial rows prove that the reader is usable.
-                    invalidResult = new InvalidResult<>(rows, detached, display);
+                    invalidResult = new InvalidResult<>(rows, detached, display,
+                            filterApplied ? filter.values : recovery.values());
                     view.getProperties().remove(JInvTable.PROPERTY_FILTER);
                     if (current(detached)) emptyProperty.set(true);
                     if (current(detached)) projectCurrentRow(source, null, () -> current(detached));
@@ -1932,7 +1942,8 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             }
             synchronized (DSFXAdapter.this) {
                 // WAIT listeners can also replace items or transfer table ownership.
-                if (filter != null && failure == null && (!eligible() || !current(rows) || !standardF7()))
+                if ((filter != null || recovery != null) && failure == null
+                        && (!eligible() || !current(rows) || !standardF7()))
                     failure = new java.util.concurrent.CancellationException("F7 no longer current");
                 if (!current(invalidResult == null ? rows : invalidResult.placeholder())) cleanup(DSFXAdapter.this::retireAttachment);
                 query = null;
@@ -2108,6 +2119,17 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     public void executeQuery(BiConsumer< Boolean, Throwable> clb, IFormStateListener stateListener, boolean parallel, boolean readAllRecords ) {
 
         if (query != null) throw new IllegalStateException("Exclusive query in progress");
+        if (invalidResult != null) {
+            // The standard controller refresh must not run a legacy query behind the placeholder.
+            OptIn request = f7;
+            if (!parallel || request == null || !Platform.isFxApplicationThread()
+                    || (stateListener != null && stateListener != request.form()))
+                throw new IllegalStateException("F7 recovery requires the owning FX form and an asynchronous query");
+            Consumer<Throwable> finished = clb == null ? request.completion() : error -> clb.accept(error == null, error);
+            if (!startQuery(request.form(), true, readAllRecords, finished))
+                throw new IllegalStateException("F7 recovery refused");
+            return;
+        }
         if( getDataSet() == null ) {
             return;
         }
