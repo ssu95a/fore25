@@ -22,6 +22,9 @@ public final class SortSmoke {
         REJECT, CANCEL_BEFORE, CANCEL_AFTER, CLOSE_BEFORE, CLOSE_AFTER, STALE_BEFORE,
         STALE_AFTER, MODE_BEFORE, MODE_AFTER, FAIL_START, FAIL_CLEAR, FAIL_PARTIAL, BIG }
     final Mode mode;
+    final JInvSortButton key = new JInvSortButton();
+    List<TableColumn<String, ?>> prior;
+    boolean seeded() { return mode == Mode.REJECT || mode == Mode.CANCEL_BEFORE; }
     final Form form = new Form();
     final DataSetObservableList<String> rows = new DataSetObservableList<>();
     final DataSetObservableList<String> replacement = new DataSetObservableList<>();
@@ -77,7 +80,7 @@ public final class SortSmoke {
         final List<String> sql = new ArrayList<>();
         void access() { if (owned && Platform.isFxApplicationThread()) violations++; }
         void seed() throws DataSetException {
-            super.setOrderBy("OLD");
+            super.setOrderBy(seeded() ? "ID DESC,NAME" : "OLD");
             super.setFilter(saved, false, false);
             needReCreateReader.setValue(false);
         }
@@ -168,6 +171,21 @@ public final class SortSmoke {
         table.getSelectionModel().clearAndSelect(1);
         adapter.bindControl(label, null, row -> row, 0);
         manager = adapter.getOrderByManager();
+        // The offline fixture has no BaseApp icon service. Keep the real mode listener and graphics.
+        for (String field : List.of("arrowUp", "arrowDown")) {
+            var icon = JInvSortButton.class.getDeclaredField(field);
+            icon.setAccessible(true);
+            icon.set(key, new Label(field));
+        }
+        key.setOrderBy("NAME");
+        if (seeded() || mode == Mode.BUTTON_DIRECT) {
+            table.setOnSort(event -> event.consume());
+            if (seeded()) table.getSortOrder().add(id);
+            key.setSortMode(JInvSortButton.SortStateEnum.ASC);
+            manager.buttonHandle(key, true);
+            prior = List.copyOf(table.getSortOrder());
+            table.setOnSort(manager);
+        }
         if (!legacy()) check(adapter.enableExclusiveSort(form, this::completed), "opt-in");
         check(adapter.enableExclusivePaging(form, this::completed), "page");
         table.getProperties().put(JInvTable.PROPERTY_FILTER, saved);
@@ -208,17 +226,15 @@ public final class SortSmoke {
             check(data.orders == 0 && legacy == 0 && submissions == 0 && violations == 0, "legacy find bypass");
             return;
         }
-        if (mode == Mode.BUTTON || mode == Mode.BUTTON_DIRECT) {
-            var button = new JInvSortButton() {
-                @Override public SortStateEnum getSortMode() { return SortStateEnum.DESC; }
-            };
-            button.setOrderBy("NAME,ID");
-            if (mode == Mode.BUTTON_DIRECT) {
-                table.setOnSort(event -> event.consume());
-                manager.buttonHandle(button, true);
-                table.setOnSort(manager);
-            }
-            manager.buttonHandle(button, true);
+        if (mode == Mode.REJECT) {
+            table.getSortOrder().setAll(List.of(name));
+        } else if (mode == Mode.CANCEL_BEFORE || mode == Mode.BUTTON_DIRECT) {
+            key.setSortMode(JInvSortButton.SortStateEnum.DESC);
+            manager.buttonHandle(key, true);
+        } else if (mode == Mode.BUTTON) {
+            key.setOrderBy("NAME,ID");
+            key.setSortMode(JInvSortButton.SortStateEnum.DESC);
+            manager.buttonHandle(key, true);
         } else if (mode == Mode.RESET) manager.sort();
         else if (mode == Mode.MULTI) table.getSortOrder().addAll(List.of(id, name));
         else if (mode == Mode.DIRECT) {
@@ -238,6 +254,11 @@ public final class SortSmoke {
             check(data.orders == 0 && legacy == 0 && violations == 0, "legacy sort entered paging");
             return;
         }
+        if (mode == Mode.ASC) name.setSortType(TableColumn.SortType.DESCENDING);
+        if (mode == Mode.BUTTON_DIRECT) {
+            key.setSortMode(JInvSortButton.SortStateEnum.ASC);
+            manager.buttonHandle(key, true);
+        }
         adapter.findRow(row -> true, value -> violations++, 0);
         check(!adapter.executeJInvQuery(new Form(), false, e -> violations++), "competing query");
         adapter.refreshCurrentRowFromDB();
@@ -255,7 +276,8 @@ public final class SortSmoke {
             case DESC -> "NAME DESC ";
             case MULTI -> "ID DESC ,NAME";
             case RESET -> null;
-            case BUTTON, BUTTON_DIRECT -> "NAME DESC,ID DESC";
+            case BUTTON_DIRECT -> "NAME DESC";
+            case BUTTON -> "NAME DESC,ID DESC";
             default -> "NAME";
         };
     }
@@ -283,6 +305,19 @@ public final class SortSmoke {
         } else {
             check(table.getItems() == rows && table.getSelectionModel().getSelectedIndex() == (skipped ? 1 : 0)
                     && label.getText().equals(skipped ? "b" : "sorted") && releases == 0, "projection");
+            if (seeded()) {
+                check(data.sql.isEmpty() && rows.equals(List.of("a", "b"))
+                        && table.getSortOrder().equals(prior) && id.getSortType() == TableColumn.SortType.DESCENDING
+                        && key.getSortMode() == JInvSortButton.SortStateEnum.ASC, "lost previous order " + mode);
+            }
+            if (mode == Mode.ASC || mode == Mode.BUTTON_DIRECT) {
+                check(rows.equals(List.of("sorted", "next")) && data.sql.size() == 1, "worker result");
+                if (mode == Mode.ASC) check(name.getSortType() == TableColumn.SortType.ASCENDING
+                        && !data.sql.getFirst().toUpperCase().contains("NAME DESC"), "ASC indicator changed");
+                else check(key.getSortMode() == JInvSortButton.SortStateEnum.DESC
+                        && table.getSortOrder().getFirst().getSortType() == TableColumn.SortType.DESCENDING,
+                        "button direction changed");
+            }
             if (error != null) check(scrolls == 0, "late scroll");
             else {
                 check(table.getSortOrder().size() == (mode == Mode.RESET ? 0 : mode == Mode.MULTI ? 2 : 1)

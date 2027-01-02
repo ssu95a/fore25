@@ -49,6 +49,7 @@ import ru.inversion.fx.form.controls.renderer.JInvCellFactoryProvider;
 import ru.inversion.fx.form.controls.renderer.JInvCheckBoxCellEditor;
 import ru.inversion.fx.form.controls.renderer.JInvTableCellMark;
 import ru.inversion.fx.form.controls.sortbutton.OrderByManager;
+import ru.inversion.fx.form.controls.sortbutton.JInvSortButton;
 import ru.inversion.fx.form.controls.skin.JInvTableViewSkin;
 import ru.inversion.icons.enums.FontAwesome;
 import ru.inversion.meta.EntityMetadataFactory;
@@ -649,6 +650,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         finder = null;
         f7 = null;
         sorting = null;
+        appliedKeys = List.of();
         invalidResult = null;
         if (toolbarMarks != null) {
             toolbarMarks.unbindBidirectional(savePrevMarkedRowsProperty);
@@ -1394,12 +1396,29 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     private volatile OptIn finder;
     private OptIn f7;
     private OptIn sorting;
+    private List<SortKey<T>> appliedKeys = List.of();
+
+    // SortEvent arrives after the header/button has already changed. Column identity
+    // alone cannot describe the order of the rows currently on screen.
+    private record SortKey<E>(TableColumn<E, ?> column, TableColumn.SortType direction,
+                              JInvSortButton button, JInvSortButton.SortStateEnum mode) {
+        static <E> SortKey<E> capture(TableColumn<E, ?> column) {
+            var button = (JInvSortButton) column.getProperties().get(JInvSortButton.SORT_BUTTON);
+            var mode = button == null ? null : button.getSortMode();
+            return new SortKey<>(column, mode == null ? column.getSortType() : mode.toSortType(), button, mode);
+        }
+    }
+
+    private List<SortKey<T>> headerKeys() {
+        return tableView.getSortOrder().stream().map(SortKey::capture).toList();
+    }
 
     synchronized boolean enableExclusiveSort(IFormStateListener form, Consumer<Throwable> completion) {
         if (!Platform.isFxApplicationThread()) throw new IllegalStateException("FX thread required");
         if (sorting != null || completion == null || !(dataSet instanceof SQLDataSet<?>)
                 || invalidResult != null || availableRows(form, true) == null
                 || ((JInvTable<?>) tableView).isBigTableMode()) return false;
+        appliedKeys = headerKeys();
         sorting = new OptIn(form, completion);
         workerAttachmentRevision++;
         return true;
@@ -1414,7 +1433,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         if (!Platform.isFxApplicationThread()) throw new IllegalStateException("FX thread required");
         if (!((JInvTable<?>) tableView).isBigTableMode())
             startQuery(request.form(), true, false, request.completion(), Operation.SORT, null, null,
-                    new SortRequest<>(orderBy, List.copyOf(tableView.getSortOrder())));
+                    new SortRequest<>(orderBy, headerKeys()));
         return true;
     }
 
@@ -1426,9 +1445,9 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         ru.inversion.fx.app.ThreadPoolManager.getInstance().fixedExecutor().execute(job);
     }
 
-    private record SortRequest<E>(String expression, List<TableColumn<E, ?>> columns, AtomicBoolean cancelled) {
-        SortRequest(String expression, List<TableColumn<E, ?>> columns) {
-            this(expression, columns, new AtomicBoolean());
+    private record SortRequest<E>(String expression, List<SortKey<E>> keys, AtomicBoolean cancelled) {
+        SortRequest(String expression, List<SortKey<E>> keys) {
+            this(expression, keys, new AtomicBoolean());
         }
     }
 
@@ -1996,11 +2015,29 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             updateEmptyProperty();
             int cursor = source.getCurrentRowNum();
             if (!current(detached)) return;
+            var pending = sortingOperation() ? headerKeys() : List.<SortKey<T>>of();
             view.setItems(rows);
             if (!current(rows)) return;
-            // TableView clears its sort keys on setItems. Restore them while admission is closed.
             if (sortingOperation()) {
-                var columns = sort == null ? recovery.sort().request().columns() : sort.columns();
+                // A rejected or cancelled submission leaves the previous rows in place.
+                var requested = sort == null ? recovery.sort().request().keys() : sort.keys();
+                var previous = appliedKeys;
+                if (querySucceeded) appliedKeys = requested;
+                var columns = appliedKeys.stream().map(SortKey::column).toList();
+                for (var group : List.of(previous, requested, pending)) {
+                    for (var key : group) {
+                        if (key.button() != null && !columns.contains(key.column()))
+                            key.button().setSortMode(JInvSortButton.SortStateEnum.NONE);
+                        if (!current(rows)) return;
+                    }
+                }
+                for (var key : appliedKeys) {
+                    key.column().setSortType(key.direction());
+                    if (!current(rows)) return;
+                    if (key.button() != null) key.button().setSortMode(key.mode());
+                    if (!current(rows)) return;
+                }
+                // setItems clears the keys. Admission remains closed during nested SortEvents.
                 if (!view.getSortOrder().equals(columns)) view.getSortOrder().setAll(columns);
                 if (!current(rows)) return;
             }
@@ -2032,8 +2069,8 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                 releasingWait = true;
                 cleanup(releaseWait);
             }
-            if (accepted && sort != null && failure == null && eligible() && current(rows) && configurationCurrent() && !sort.columns().isEmpty())
-                cleanup(() -> view.scrollToColumn(sort.columns().getFirst()));
+            if (accepted && sort != null && failure == null && eligible() && current(rows) && configurationCurrent() && !sort.keys().isEmpty())
+                cleanup(() -> view.scrollToColumn(sort.keys().getFirst().column()));
             synchronized (DSFXAdapter.this) {
                 // WAIT listeners can also replace items or transfer table ownership.
                 if ((filter != null || sort != null || recovery != null) && failure == null
