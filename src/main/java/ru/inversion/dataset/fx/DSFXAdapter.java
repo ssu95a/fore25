@@ -802,53 +802,114 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         legacyMark(source, table, doMark);
     }
 
-    // Legacy still runs asynchronously against the attached list. Reserve before WAIT
-    // and release only after the actual call returns, including when close is requested.
+    // Legacy supports ordinary lists too. Detach on FX even when silent suspension
+    // is unavailable, and keep the original items wrapper for the final projection.
     private void legacyMark(XXIDataSet<T> source, JInvTable<?> table, boolean doMark) {
-        Window owner = ViewContext.tryGetWindow(table);
-        boolean save = savePrevMarkedRowsProperty.get();
-        long revision;
+        LegacyProjection projection;
         synchronized (this) {
-            if (markBlocked() || dataSet != source) return;
+            if (markBlocked() || dataSet != source || tableView.getItems() == null
+                    || tableView.itemsProperty().isBound() || tableView.getSelectionModel() == null) return;
+            if (tableView.getItems() instanceof DataSetObservableList<?> list
+                    && (list.isSuspended() || list.isPublishing())) return;
+            projection = new LegacyProjection(source);
             legacyBulk = true;
-            revision = ++workerAttachmentRevision;
+            invalidateProjection();
         }
-        Runnable release = null;
         try {
             var controller = table.getController();
             if (controller != null)
-                release = FormWait.acquire(controller, new ru.inversion.fx.form.action.JInvAction(), null);
-            Runnable endWait = release;
-            ru.inversion.fx.app.ThreadPoolManager.getInstance().executeTask(() -> {
-                Throwable failure = null;
-                try {
-                    if (!closeAfterBulk) {
-                        if (doMark) source.markAllRows(save);
-                        else source.unMarkAllRows(save);
-                    }
-                } catch (Throwable error) { failure = error; }
-                Throwable result = failure;
-                Platform.runLater(() -> finishLegacyMark(source, revision, owner, endWait, result));
-            });
+                projection.release = FormWait.acquire(controller, new ru.inversion.fx.form.action.JInvAction(), null);
+            if (projection.detach()) {
+                ru.inversion.fx.app.ThreadPoolManager.getInstance().executeTask(() -> projection.run(doMark));
+                return;
+            }
         } catch (Throwable error) {
-            finishLegacyMark(source, revision, owner, release, error);
+            projection.finish(error);
+            return;
         }
+        projection.finish(null);
     }
 
-    private void finishLegacyMark(IDataSet<T> source, long revision, Window owner, Runnable release, Throwable error) {
-        try {
-            if (error == null && !closeAfterBulk && isCurrentBulkMarkOwner(source, revision, owner) && ownsProjection()) refresh();
-        } finally {
+    private final class LegacyProjection {
+        final XXIDataSet<T> source;
+        final TableView<T> view = tableView;
+        final ObservableList<T> rows = view.getItems();
+        final ObservableList<T> detached = FXCollections.observableArrayList();
+        final Window owner = ViewContext.tryGetWindow(view);
+        final boolean save = savePrevMarkedRowsProperty.get();
+        final long revision = ++workerAttachmentRevision;
+        Runnable release;
+        DataSetObservableList<T> suspended;
+
+        LegacyProjection(XXIDataSet<T> source) {
+            this.source = source;
+            appliedKeys = headerKeys();
+        }
+
+        boolean current(ObservableList<T> expected) {
+            return !closeAfterBulk && view == tableView && ownsProjection()
+                    && view.getItems() == expected && !view.itemsProperty().isBound()
+                    && view.getSelectionModel() != null
+                    && view.getSelectionModel().selectedIndexProperty() == selectionIndex
+                    && isCurrentBulkMarkOwner(source, revision, owner);
+        }
+
+        boolean detach() {
+            if (!current(rows)) return false;
+            replaceItems(view, detached);
+            if (!current(detached)) return false;
+            if (rows instanceof DataSetObservableList<T> list) {
+                list.suspend();
+                suspended = list;
+            }
+            return true;
+        }
+
+        void run(boolean doMark) {
             try {
-                if (release != null) release.run();
+                if (!closeAfterBulk) {
+                    if (doMark) source.markAllRows(save);
+                    else source.unMarkAllRows(save);
+                }
+            } catch (Throwable error) {
+                Platform.runLater(() -> finish(error));
+                return;
+            }
+            Platform.runLater(() -> finish(null));
+        }
+
+        void restore() {
+            if (suspended != null) suspended.resume();
+            if (!current(detached)) return;
+            updateEmptyProperty();
+            int cursor = source.getCurrentRowNum();
+            if (!current(detached)) return;
+            replaceItems(view, rows);
+            if (!current(rows)) return;
+            restoreHeader(List.of(), List.of());
+            if (!current(rows)) return;
+            boolean valid = cursor >= 0 && cursor < rows.size();
+            if (valid) view.getSelectionModel().clearAndSelect(cursor);
+            else view.getSelectionModel().clearSelection();
+            if (current(rows)) view.refresh();
+            if (current(rows)) projectCurrentRow(source, valid ? rows.get(cursor) : null, () -> current(rows));
+        }
+
+        void finish(Throwable error) {
+            try {
+                restore();
             } finally {
-                synchronized (this) {
-                    legacyBulk = false;
-                    if (closeAfterBulk || !ownsProjection()) retireAttachment();
+                try {
+                    if (release != null) release.run();
+                } finally {
+                    synchronized (DSFXAdapter.this) {
+                        legacyBulk = false;
+                        if (!current(rows)) retireAttachment();
+                    }
                 }
             }
+            if (error != null) deliverBulkMarkError(source, revision, owner, error);
         }
-        if (error != null) deliverBulkMarkError(source, revision, owner, error);
     }
 
     private void deliverBulkMarkError(IDataSet<T> attachment, long revision, Window owner, Throwable error) {
@@ -1150,7 +1211,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
     @Override
     public void dataSetChanged( DataSetEvent e ) {
-        if (query != null || invalidResult != null) return;
+        if (legacyBulk || query != null || invalidResult != null) return;
         IDataSet<T> attachment = dataSet;
         if (attachment == null || e.getSource() != attachment || !e.isAfter()) return;
         updateEmptyProperty();
@@ -1167,7 +1228,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     /** */
     @Override
     public void navigated(DataSetNavigationEvent<T> e) {
-        if (query != null || invalidResult != null) return;
+        if (legacyBulk || query != null || invalidResult != null) return;
 
         if (dataSet == null || e.getSource() != dataSet) return;
         if( !insideInSetCurrentRow ) {
@@ -1180,7 +1241,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     /** */
     @Override
     public void rowOperation( DataSetRowEvent<T> event ) {
-        if (query != null || invalidResult != null) return;
+        if (legacyBulk || query != null || invalidResult != null) return;
         if (dataSet == null || event.getSource() != dataSet) return;
         updateEmptyProperty();
         if (event.getSource() != dataSet) return;
@@ -2439,7 +2500,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
     /** Обновление записи */
     public void refreshRow(int index) {
-        if (query != null || invalidResult != null) return;
+        if (legacyBulk || query != null || invalidResult != null) return;
         var attachment = dataSet;
         long revision = workerAttachmentRevision;
         if (attachment == null) return;
@@ -2607,7 +2668,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     /** */
     @Override
     public void markAction(DataSetMarkEvent<T> event) {
-        if (query != null || invalidResult != null) return;
+        if (legacyBulk || query != null || invalidResult != null) return;
         if( event.getIndex() != -1 ) {
             refreshRow( event.getIndex() );
             //tableView.requestFocus();
@@ -2698,7 +2759,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
     /** */
     private void refreshCurrentRow() {
-        if (query != null || dataSet == null || !ownsProjection()) return;
+        if (legacyBulk || query != null || dataSet == null || !ownsProjection()) return;
 
         insideInSetCurrentRow = true;
 
@@ -2945,12 +3006,9 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
     /** Запуск закачки данных из DataSet */
     public void moveToLast() {
-        if (invalidResult != null) return;
+        if (operationBusy() || invalidResult != null) return;
 
         check4Valid();
-
-            if( progressTaskExecutor != null )
-                return;
 
             IDataSet<T> attachment = getDataSet();
             long revision = workerAttachmentRevision;

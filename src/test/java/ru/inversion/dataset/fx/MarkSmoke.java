@@ -43,7 +43,12 @@ public final class MarkSmoke {
     }
 
 
-    enum Mode { LEGACY, UNMARK, PARTIAL, KEEP, REPLACE, REJECT, CANCEL_BEFORE, CANCEL_AFTER, CLOSE, STALE, FAILURE, BIG, FIND }
+    enum Mode { LAST_LEGACY, LAST_OPT, PROJECTION, PLAIN, LEGACY, UNMARK, PARTIAL, KEEP, REPLACE, REJECT, CANCEL_BEFORE, CANCEL_AFTER, CLOSE, STALE, FAILURE, BIG, FIND }
+    final CountDownLatch projected = new CountDownLatch(1);
+    int removals, loaderStarts, workerNotifications, projections, attachments;
+    final javafx.collections.ObservableList<Row> plain = javafx.collections.FXCollections.observableArrayList();
+    javafx.collections.ObservableList<Row> original() { return mode == Mode.PLAIN ? plain : rows; }
+    boolean projectionTest() { return mode == Mode.PROJECTION || mode == Mode.PLAIN; }
     int submissions, writes, changes;
     final DataSetObservableList<Row> replacement = new DataSetObservableList<>();
     final DataSetException failed = new DataSetException("offline reader failure");
@@ -101,14 +106,26 @@ public final class MarkSmoke {
         }
         void access() { if (owned && Platform.isFxApplicationThread()) violations++; }
         @Override public Class<Row> getRowClass() { return Row.class; }
-        @Override protected List<Row> rows() { access(); return MarkSmoke.this.rows; }
+        @Override protected List<Row> rows() { access(); return original(); }
         @Override public List<Row> getRows() { return rows(); }
         @Override public int getCurrentRowNum() { access(); return super.getCurrentRowNum(); }
         @Override public boolean hasMarkedRows() { access(); return true; }
         @Override public long computeNumberMarkedRows() { access(); return 2; }
         @Override public boolean isSupportMark() { return true; }
         @Override public void clear() { super.clear(); rows().clear(); }
-        @Override public int getTotalRowCount() { return 2; }
+        @Override public int getTotalRowCount() {
+            if (owned && Thread.currentThread() != markingThread) loaderStarts++;
+            return 2;
+        }
+        volatile Thread markingThread;
+        @Override public void removeNavigationListener(IDataSetNavigationListener<Row> listener) {
+            if (owned && Platform.isFxApplicationThread()) {
+                removals++;
+                // Stop a broken baseline before it can open the progress dialog.
+                throw new AssertionError("moveToLast removed listener during " + mode);
+            }
+            super.removeNavigationListener(listener);
+        }
         @Override public void refreshCurrentRowFromDB(boolean dependent) { competing++; }
         @Override public void markRow(int index) { competing++; }
         @Override public void unMarkRow(int index) { competing++; }
@@ -129,6 +146,7 @@ public final class MarkSmoke {
             return "select ID from OFFLINE";
         }
         @Override public void markAllRows(boolean save) throws DataSetException {
+            markingThread = Thread.currentThread();
             mutations++;
             received = save;
             owned = true;
@@ -158,7 +176,7 @@ public final class MarkSmoke {
                 public boolean isEOF() { return false; }
                 public void close() {}
                 public List<Row> getNextPage(int size) {
-                    if (reads == 1) { entered.countDown(); await(release); }
+                    if (reads == 1 && !projectionTest()) { entered.countDown(); await(release); }
                     if (mode == Mode.PARTIAL && reads == 1) {
                         rows.add(new Row());
                         throw new IllegalStateException("partial page");
@@ -171,12 +189,13 @@ public final class MarkSmoke {
             };
             needReCreateReader.setValue(false);
             super.executeQuery(false);
+            if (projectionTest()) { entered.countDown(); await(release); }
         }
     }
 
     MarkSmoke(Mode mode) throws Exception {
         this.mode = mode;
-        rows.addAll(List.of(new Row(), new Row()));
+        original().addAll(List.of(new Row(), new Row()));
         data.setCurrentRowNum(1);
         data.setFilter("ID > 0", false, false);
         data.setOrderBy("ID DESC");
@@ -186,13 +205,31 @@ public final class MarkSmoke {
         table.getColumns().add(new TableColumn<>("ID"));
         adapter.bindTable(data, table, true);
         table.getSelectionModel().clearAndSelect(1);
-        adapter.bindControl(label, null, row -> row.isMark() ? "marked" : "old", 0);
+        adapter.bindControl(label, null, row -> {
+            if (projectionTest() || mode == Mode.LAST_LEGACY) {
+                if (owned || !Platform.isFxApplicationThread()) violations++;
+                projections++;
+                projected.countDown();
+            }
+            return row.isMark() ? "marked" : "old";
+        }, 0);
+        if (projectionTest()) {
+            javafx.collections.ListChangeListener<Row> observe = change -> {
+                if (!Platform.isFxApplicationThread()) workerNotifications++;
+            };
+            table.getItems().addListener(observe);
+            table.itemsProperty().addListener((obs, old, next) -> {
+                old.removeListener(observe);
+                next.addListener(observe);
+                if (next == original()) attachments++;
+            });
+        }
         button = (ButtonBase)((HBox)table.getMarkColumn().getGraphic()).getChildren().getFirst();
         var field = DSFXAdapter.class.getDeclaredField("savePrevMarkedRowsProperty");
         field.setAccessible(true);
         flag = (javafx.beans.property.BooleanProperty) field.get(adapter);
         flag.set(mode != Mode.REPLACE);
-        if (mode != Mode.LEGACY) {
+        if (mode != Mode.LEGACY && mode != Mode.LAST_LEGACY && !projectionTest()) {
             check(adapter.enableExclusiveMarkAll(form, error -> {
                 if (owned || rows.isSuspended() || !Platform.isFxApplicationThread()
                         || form.getState() != StateEnum.ACTIVE) violations++;
@@ -210,6 +247,34 @@ public final class MarkSmoke {
                 retired.countDown();
             }
         });
+    }
+
+    void held() throws Exception {
+        fx(button::fire);
+        try {
+            await(entered);
+            fx(() -> {
+                if (projectionTest()) {
+                    check(workerNotifications == 0 && table.getItems() != original() && projections == 0,
+                            "live items during " + mode + ": worker notifications=" + workerNotifications);
+                } else {
+                    adapter.moveToLast();
+                    check(removals == 0 && loaderStarts == 0 && violations == 0 && reads == 1, "row loader");
+                }
+            });
+        } finally { release.countDown(); }
+        await(returned);
+        if (projectionTest()) {
+            await(projected);
+            fx(() -> {
+                check(projections == 1 && attachments == 1 && workerNotifications == 0 && violations == 0,
+                        "legacy projection " + projections + "/" + attachments);
+                verifyProjection();
+            });
+        } else if (mode == Mode.LAST_OPT) check(result() == null, "opt-in completion");
+        else await(projected);
+        fx(adapter::close);
+        check(releases == 1 && mutations == 1 && reads == 1 && loaderStarts == 0, "return");
     }
 
     void legacy() throws Exception {
@@ -231,10 +296,10 @@ public final class MarkSmoke {
 
     void verifyProjection() {
         int cursor = data.getCurrentRowNum();
-        check(table.getItems() == rows && rows.size() == 2 && cursor == 0
+        check(table.getItems() == original() && original().size() == 2 && cursor == 0
                 && table.getSelectionModel().getSelectedIndex() == cursor && "marked".equals(label.getText()),
                 "projection " + cursor + " " + label.getText());
-        for (Row row : rows) check(row.isMark() && Boolean.TRUE.equals(table.getMarkColumn()
+        for (Row row : original()) check(row.isMark() && Boolean.TRUE.equals(table.getMarkColumn()
                 .getCellObservableValue(row).getValue()), "indicator");
     }
 
@@ -348,13 +413,19 @@ public final class MarkSmoke {
         Platform.startup(() -> {});
         try {
             fx(App::install);
+            int failures = 0;
             for (var mode : Mode.values()) {
+                try {
                 var create = new FutureTask<>(() -> new MarkSmoke(mode));
                 Platform.runLater(create);
                 var f = create.get(10, TimeUnit.SECONDS);
-                if (mode == Mode.LEGACY) f.legacy(); else f.exclusive();
+                if (mode == Mode.LEGACY) f.legacy();
+                else if (f.projectionTest() || mode.name().startsWith("LAST")) f.held();
+                else f.exclusive();
                 System.out.println("PASS " + mode);
+                } catch (Exception | AssertionError e) { failures++; e.printStackTrace(); }
             }
+            check(failures == 0, "failures " + failures);
         } finally {
             ThreadPoolManager.getInstance().shutdown();
             Platform.exit();
