@@ -2451,7 +2451,30 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             listFilterGroup.addAll( Arrays.asList(args) );
     }
 
-    private ProgressTaskExecutor<Void, DSFXAdapter<T>> progressTaskExecutor;
+    private volatile ProgressTaskExecutor<Void, DSFXAdapter<T>> progressTaskExecutor;
+
+    // Task.cancel(true) may close the dialog while the reader is still in JDBC.
+    // Only the last of dialog exit and callback exit releases the shared busy marker.
+    private final class LegacyFindLifetime {
+        private boolean closed;
+        private boolean running;
+
+        synchronized boolean enter() {
+            if (closed) return false;
+            running = true;
+            return true;
+        }
+
+        synchronized void workerReturned() {
+            running = false;
+            if (closed) progressTaskExecutor = null;
+        }
+
+        synchronized void dialogClosed() {
+            closed = true;
+            if (!running) progressTaskExecutor = null;
+        }
+    }
 
     /** */
     final private BooleanProperty wasCanceled = new SimpleBooleanProperty( this, "wasCanceled", false );
@@ -2515,19 +2538,22 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         IDataSet<T> attachment = getDataSet();
         long revision = workerAttachmentRevision;
 
+        var lifetime = new LegacyFindLifetime();
         try {
-
             var owner = (Stage)getTable().getScene().getWindow();
             progressTaskExecutor = new ProgressTaskExecutor<>();
-            executeLegacyFinder(owner, rowFinder(attachment, revision, owner, predicate, onSearchResult, startRowIndex));
-
+            var callback = rowFinder(attachment, revision, owner, predicate, onSearchResult, startRowIndex);
+            executeLegacyFinder(owner, (progress, parameter) -> {
+                if (!lifetime.enter()) return null;
+                try {
+                    return progress.isCancelled() ? null : callback.call(progress, parameter);
+                } finally {
+                    lifetime.workerReturned();
+                }
+            });
             progressTaskExecutor.isDone();
-        }
-        catch( Throwable th ) {
-            throw th;
-        }
-        finally {
-            progressTaskExecutor = null;
+        } finally {
+            lifetime.dialogClosed();
         }
     }
 

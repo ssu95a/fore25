@@ -24,6 +24,11 @@ public final class FindSmoke {
 
     enum Contender { PAGE, QUERY, REFRESH }
     Contender contender;
+    boolean cancelDialog, cancelBeforeStart;
+    final CountDownLatch returned = new CountDownLatch(1);
+    final CountDownLatch interrupted = new CountDownLatch(1);
+    ProgressService<Void, DSFXAdapter<String>> service;
+    int legacyReads, legacyStarts;
     boolean probing;
     int accesses;
     Throwable probeFailure;
@@ -57,6 +62,10 @@ public final class FindSmoke {
 
     final class Adapter extends DSFXAdapter<String> {
         @Override void executeLegacyFinder(Stage owner, ProgressCallback<Void, DSFXAdapter<String>> callback) {
+            if (cancelDialog) {
+                cancelProgress(callback);
+                return;
+            }
             IProgressInfo progress = (IProgressInfo) java.lang.reflect.Proxy.newProxyInstance(
                     getClass().getClassLoader(), new Class<?>[]{IProgressInfo.class},
                     (proxy, method, args) -> method.getReturnType() == boolean.class ? false : null);
@@ -78,6 +87,42 @@ public final class FindSmoke {
                         .get(10, TimeUnit.SECONDS);
             } catch (Exception e) { throw new AssertionError(e); }
         }
+        // Real Task.cancel(true) and service cancellation handler; no visible Stage.
+        @SuppressWarnings("unchecked")
+        void cancelProgress(ProgressCallback<Void, DSFXAdapter<String>> callback) {
+            try {
+                ProgressCallback<Void, DSFXAdapter<String>> tracked = (progress, parameter) -> {
+                    legacyStarts++;
+                    try { return callback.call(progress, parameter); }
+                    finally { returned.countDown(); }
+                };
+                var taskCtor = SingleProgressTask.class.getDeclaredConstructors()[0];
+                taskCtor.setAccessible(true);
+                var task = (SingleProgressTask<Void, DSFXAdapter<String>>) taskCtor.newInstance(tracked, this);
+                var pane = new ru.inversion.fx.form.controls.IProgressControl() {
+                    final javafx.beans.property.DoubleProperty progress = new javafx.beans.property.SimpleDoubleProperty();
+                    final javafx.beans.property.StringProperty text = new javafx.beans.property.SimpleStringProperty();
+                    public javafx.beans.property.DoubleProperty progressProperty() { return progress; }
+                    public javafx.beans.property.StringProperty textProperty() { return text; }
+                };
+                var ctor = ProgressService.class.getDeclaredConstructors()[0];
+                ctor.setAccessible(true);
+                service = (ProgressService<Void, DSFXAdapter<String>>) ctor.newInstance(task, pane, false);
+                if (cancelBeforeStart) {
+                    service.stop();
+                    // Drain the cancelled runnable, as a queued executor would.
+                    ThreadPoolManager.getInstance().fixedExecutor().execute(() -> {
+                        try { task.run(); } finally { returned.countDown(); }
+                    });
+                } else {
+                    service.setCancelledHandler(value -> Platform.exitNestedEventLoop(task, null));
+                    service.start();
+                    Platform.enterNestedEventLoop(task);
+                }
+                check(task.isCancelled() && service.isCancelled(), "dialog not cancelled");
+            } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+        }
+
         @Override void submitFind(Runnable job) {
             submissions++;
             if (mode == Mode.REJECT) throw new RejectedExecutionException();
@@ -132,6 +177,19 @@ public final class FindSmoke {
         boolean sameReader() { return dataReader == reader && opens == 0; }
         @Override public boolean swappingData() throws DataSetException {
             check(!Platform.isFxApplicationThread() && !Thread.holdsLock(adapter), "worker");
+            if (cancelDialog && !Platform.isFxApplicationThread() && !rows.isSuspended()) {
+                legacyReads++;
+                Platform.runLater(service::stop);
+                // Simulate a driver that ignores interruption until its read actually returns.
+                while (true) {
+                    try {
+                        check(release.await(10, TimeUnit.SECONDS), "held read timeout");
+                        return false;
+                    } catch (InterruptedException ignored) {
+                        interrupted.countDown();
+                    }
+                }
+            }
             calls++;
             owned = true;
             try {
@@ -331,6 +389,52 @@ public final class FindSmoke {
         System.out.println("PASS LEGACY_FIRST_" + contender);
     }
 
+    static void cancelledLegacy(Contender contender, boolean beforeStart) throws Exception {
+        var task = new FutureTask<>(() -> {
+            var f = new FindSmoke(Mode.LEGACY);
+            f.contender = contender;
+            f.cancelDialog = true;
+            f.cancelBeforeStart = beforeStart;
+            var bar = ((ru.inversion.fx.form.controls.skin.JInvTableViewSkin<?>) f.table.getSkin()).getVerticalScrollBar();
+            bar.setValue(bar.getMax());
+            check(f.adapter.enableExclusivePaging(f.form, f::contenderDone), "enable page");
+            check(f.adapter.enableExclusiveRefresh(f.form, f::contenderDone), "enable refresh");
+            f.adapter.findRow(row -> false, value -> f.results++, 0);
+            return f;
+        });
+        Platform.runLater(task);
+        var f = task.get(15, TimeUnit.SECONDS);
+        try {
+            if (!beforeStart) {
+                await(f.interrupted);
+                fx(() -> {
+                    check(f.returned.getCount() == 1 && f.legacyReads == 1, "read already returned");
+                    f.probing = true;
+                    f.compete();
+                    f.probing = false;
+                    check(f.accesses == 0 && f.form.getState() == StateEnum.ACTIVE
+                            && f.table.getItems() == f.rows && f.callbacks == 0,
+                            contender + " admitted after dialog cancellation, FX accesses=" + f.accesses);
+                });
+            }
+        } finally {
+            f.release.countDown();
+            await(f.returned);
+        }
+        fx(() -> {
+            check(f.legacyStarts == (beforeStart ? 0 : 1) && f.legacyReads == f.legacyStarts, "legacy reads");
+            check(f.data.calls + f.data.sql + f.data.refreshes == 0, "competing worker");
+            f.cancelDialog = false;
+            f.compete();
+        });
+        check(f.done.get(10, TimeUnit.SECONDS) == null, "admission after cancellation");
+        fx(() -> {
+            check(f.callbacks == 1 && f.data.calls + f.data.sql + f.data.refreshes == 1, "owner leaked");
+            f.adapter.close();
+        });
+        System.out.println("PASS CANCEL_" + (beforeStart ? "QUEUED_" : "READING_") + contender);
+    }
+
     static void run(Mode mode) throws Exception {
         var task = new FutureTask<>(() -> new FindSmoke(mode));
         Platform.runLater(task);
@@ -367,6 +471,15 @@ public final class FindSmoke {
                 catch (Exception | AssertionError error) {
                     failures++;
                     error.printStackTrace();
+                }
+            }
+            for (boolean queued : new boolean[]{true, false}) {
+                for (Contender contender : Contender.values()) {
+                    try { cancelledLegacy(contender, queued); }
+                    catch (Exception | AssertionError error) {
+                        failures++;
+                        error.printStackTrace();
+                    }
                 }
             }
             check(failures == 0, "failed cases " + failures);
