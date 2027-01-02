@@ -43,7 +43,7 @@ public final class MarkSmoke {
     }
 
 
-    enum Mode { LAST_LEGACY, LAST_OPT, PROJECTION, PLAIN, LEGACY, UNMARK, PARTIAL, KEEP, REPLACE, REJECT, CANCEL_BEFORE, CANCEL_AFTER, CLOSE, STALE, FAILURE, BIG, FIND }
+    enum Mode { LOADER, RETIRE, SWAP, RETIRE_UN, SWAP_UN, BROKEN, LAST_LEGACY, LAST_OPT, PROJECTION, PLAIN, LEGACY, UNMARK, PARTIAL, KEEP, REPLACE, REJECT, CANCEL_BEFORE, CANCEL_AFTER, CLOSE, STALE, FAILURE, BIG, FIND }
     final CountDownLatch projected = new CountDownLatch(1);
     int removals, loaderStarts, workerNotifications, projections, attachments;
     final javafx.collections.ObservableList<Row> plain = javafx.collections.FXCollections.observableArrayList();
@@ -69,7 +69,32 @@ public final class MarkSmoke {
     boolean received;
     int unmarks;
 
+    boolean extra() { return mode.ordinal() <= Mode.BROKEN.ordinal(); }
+    volatile boolean cancelled;
+    Runnable queued;
+    int errors;
+    final CountDownLatch delivered = new CountDownLatch(1);
+    final JInvFXFormController<Row> controller = new JInvFXFormController<>();
     class Adapter extends DSFXAdapter<Row> {
+        @Override void deliverBulkMarkError(IDataSet<Row> ds, long rev, javafx.stage.Window owner, Throwable e) {
+            errors++;
+            delivered.countDown();
+        }
+        @Override void submitBulk(Runnable job) {
+            if (extra() && mode != Mode.BROKEN) queued = job;
+            else super.submitBulk(job);
+        }
+        @Override void executeLoader(ProgressCallback<Void, DSFXAdapter<Row>> callback) {
+            var progress = (IProgressInfo) java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
+                    new Class<?>[]{IProgressInfo.class}, (p,m,a) -> m.getReturnType() == boolean.class && cancelled);
+            ThreadPoolManager.getInstance().fixedExecutor().execute(() -> {
+                try { callback.call(progress, this); }
+                catch (Exception e) { violations++; }
+                finally { returned.countDown(); }
+            });
+            await(entered);
+            cancelled = true;
+        }
         @Override void submitMark(Runnable job) {
             submissions++;
             if (mode == Mode.KEEP || mode == Mode.REPLACE) flag.set(!flag.get());
@@ -103,6 +128,11 @@ public final class MarkSmoke {
                 await(release);
                 return true;
             } finally { owned = false; }
+        }
+        @Override public boolean swappingData() {
+            entered.countDown();
+            await(release);
+            return false;
         }
         void access() { if (owned && Platform.isFxApplicationThread()) violations++; }
         @Override public Class<Row> getRowClass() { return Row.class; }
@@ -177,7 +207,7 @@ public final class MarkSmoke {
                 public void close() {}
                 public List<Row> getNextPage(int size) {
                     if (reads == 1 && !projectionTest()) { entered.countDown(); await(release); }
-                    if (mode == Mode.PARTIAL && reads == 1) {
+                    if ((mode == Mode.PARTIAL || mode == Mode.BROKEN) && reads == 1) {
                         rows.add(new Row());
                         throw new IllegalStateException("partial page");
                     }
@@ -206,7 +236,7 @@ public final class MarkSmoke {
         adapter.bindTable(data, table, true);
         table.getSelectionModel().clearAndSelect(1);
         adapter.bindControl(label, null, row -> {
-            if (projectionTest() || mode == Mode.LAST_LEGACY) {
+            if (projectionTest() || mode == Mode.LAST_LEGACY || mode == Mode.BROKEN) {
                 if (owned || !Platform.isFxApplicationThread()) violations++;
                 projections++;
                 projected.countDown();
@@ -228,8 +258,11 @@ public final class MarkSmoke {
         var field = DSFXAdapter.class.getDeclaredField("savePrevMarkedRowsProperty");
         field.setAccessible(true);
         flag = (javafx.beans.property.BooleanProperty) field.get(adapter);
+        if (mode.name().startsWith("RETIRE"))
+            table.getProperties().put(JInvFXFormController.PROPERTY_CONTROLLER,
+                    new javafx.beans.property.SimpleObjectProperty<>(controller));
         flag.set(mode != Mode.REPLACE);
-        if (mode != Mode.LEGACY && mode != Mode.LAST_LEGACY && !projectionTest()) {
+        if (!extra() && mode != Mode.LEGACY && mode != Mode.LAST_LEGACY && !projectionTest()) {
             check(adapter.enableExclusiveMarkAll(form, error -> {
                 if (owned || rows.isSuspended() || !Platform.isFxApplicationThread()
                         || form.getState() != StateEnum.ACTIVE) violations++;
@@ -247,6 +280,54 @@ public final class MarkSmoke {
                 retired.countDown();
             }
         });
+    }
+
+    void reverse() throws Exception {
+        if (mode == Mode.LOADER) {
+            try {
+                fx(() -> {
+                    adapter.moveToLast();
+                    button.fire();
+                    adapter.unMarkAll();
+                    check(queued == null && !rows.isSuspended(), "loader lost ownership");
+                });
+            } finally { release.countDown(); }
+            await(returned);
+            fx(() -> { check(!adapter.isF7Busy(), "loader leaked"); adapter.close(); });
+            return;
+        }
+        if (mode == Mode.BROKEN) {
+            fx(button::fire);
+            await(entered);
+            release.countDown();
+            await(returned);
+            await(delivered);
+            fx(() -> {
+                check(errors == 1 && rows.size() == 1 && table.getItems().isEmpty()
+                        && table.getItems() != rows && adapter.emptyProperty().get(), "partial rows exposed");
+                adapter.markAll();
+                check(mutations == 1 && reads == 1, "mutation retried");
+                controller.onRefreshData(adapter);
+            });
+            await(projected);
+            fx(() -> { verifyProjection(); check(reads == 2 && mutations == 1, "recovery"); adapter.close(); });
+            return;
+        }
+        fx(() -> {
+            if (mode.name().endsWith("_UN")) adapter.unMarkAll(); else button.fire();
+            check(queued != null && rows.isSuspended(), "not queued");
+            if (mode.name().startsWith("RETIRE")) {
+                try {
+                    var retire = controller.getFormWait().getClass().getDeclaredMethod("retire");
+                    retire.setAccessible(true);
+                    retire.invoke(controller.getFormWait());
+                } catch (Exception e) { throw new AssertionError(e); }
+            } else table.setItems(replacement);
+        });
+        release.countDown();
+        ThreadPoolManager.getInstance().fixedExecutor().submit(queued).get(10, TimeUnit.SECONDS);
+        fx(() -> check(mutations == 0 && competing == 0 && releases == 1 && !rows.isSuspended()
+                && errors == 0, "queued mutation or cleanup " + mode + " " + mutations + "/" + competing + "/" + releases));
     }
 
     void held() throws Exception {
@@ -419,7 +500,8 @@ public final class MarkSmoke {
                 var create = new FutureTask<>(() -> new MarkSmoke(mode));
                 Platform.runLater(create);
                 var f = create.get(10, TimeUnit.SECONDS);
-                if (mode == Mode.LEGACY) f.legacy();
+                if (f.extra()) f.reverse();
+                else if (mode == Mode.LEGACY) f.legacy();
                 else if (f.projectionTest() || mode.name().startsWith("LAST")) f.held();
                 else f.exclusive();
                 System.out.println("PASS " + mode);

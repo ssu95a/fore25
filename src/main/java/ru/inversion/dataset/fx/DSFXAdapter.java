@@ -399,7 +399,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         }
 
         private boolean current(IDataSet<T> source) {
-            return !legacyBulk && query == null && invalidResult == null && source != null && dataSet == source && swappingScrollBinding == this && ownsProjection();
+            return legacyFailure == null && !legacyBulk && query == null && invalidResult == null && source != null && dataSet == source && swappingScrollBinding == this && ownsProjection();
         }
 
         private void selectLastIfCurrent() {
@@ -537,7 +537,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         requireTableOwner();
         selectionListener = (observable, oldValue, newValue) -> {
             int index = newValue.intValue();
-            if( !legacyBulk && query == null && !insideInSetTableSelection && this.dataSet != null
+            if( legacyFailure == null && !legacyBulk && query == null && !insideInSetTableSelection && this.dataSet != null
                 && index >= 0 && index < this.tableView.getItems().size() )
                 refreshCurrentRow();
         };
@@ -608,6 +608,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             closeRequested = true;
             return;
         }
+        if (loadingLast) { closeAfterLoader = true; return; }
         if (legacyBulk) { closeAfterBulk = true; return; }
         if (query != null) {
             query.closing = true;
@@ -664,6 +665,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             selectionListener = null;
         }
         marking = null;
+        legacyFailure = null;
         if (keyReleaseHandler != null) {
             tableView.removeEventHandler(KeyEvent.KEY_RELEASED, keyReleaseHandler);
             keyReleaseHandler = null;
@@ -759,6 +761,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
     private OptIn marking;
     private volatile boolean legacyBulk;
+    private volatile LegacyProjection legacyFailure;
     private volatile boolean closeAfterBulk;
 
     /** Isolated read-only table and exclusive JDBC context, as for executeJInvQuery.
@@ -815,12 +818,16 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             legacyBulk = true;
             invalidateProjection();
         }
+        launchBulk(projection, table, doMark);
+    }
+
+    private void launchBulk(LegacyProjection projection, JInvTable<?> table, boolean doMark) {
         try {
             var controller = table.getController();
             if (controller != null)
-                projection.release = FormWait.acquire(controller, new ru.inversion.fx.form.action.JInvAction(), null);
+                projection.release = FormWait.acquire(controller, new ru.inversion.fx.form.action.JInvAction(), projection::revoke);
             if (projection.detach()) {
-                ru.inversion.fx.app.ThreadPoolManager.getInstance().executeTask(() -> projection.run(doMark));
+                submitBulk(() -> projection.run(doMark));
                 return;
             }
         } catch (Throwable error) {
@@ -828,6 +835,10 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             return;
         }
         projection.finish(null);
+    }
+
+    void submitBulk(Runnable job) {
+        ru.inversion.fx.app.ThreadPoolManager.getInstance().executeTask(job);
     }
 
     private final class LegacyProjection {
@@ -841,13 +852,27 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         Runnable release;
         DataSetObservableList<T> suspended;
 
+        volatile boolean revoked;
+        boolean releasing, recovery, attempted;
+        MarkState state;
+        BiConsumer<Boolean, Throwable> completion;
+        final javafx.beans.InvalidationListener invalidate = ignored -> revoke();
+        final javafx.collections.MapChangeListener<Object, Object> ownerChanged = change -> {
+            if (PROPERTY_DATA_SET_ADAPTER.equals(change.getKey())
+                    || JInvFXFormController.PROPERTY_CONTROLLER.equals(change.getKey())) revoke();
+        };
+
+        void revoke() {
+            if (!releasing) revoked = true;
+        }
+
         LegacyProjection(XXIDataSet<T> source) {
             this.source = source;
             appliedKeys = headerKeys();
         }
 
         boolean current(ObservableList<T> expected) {
-            return !closeAfterBulk && view == tableView && ownsProjection()
+            return !revoked && !closeAfterBulk && view == tableView && ownsProjection()
                     && view.getItems() == expected && !view.itemsProperty().isBound()
                     && view.getSelectionModel() != null
                     && view.getSelectionModel().selectedIndexProperty() == selectionIndex
@@ -855,8 +880,14 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         }
 
         boolean detach() {
-            if (!current(rows)) return false;
-            replaceItems(view, detached);
+            if (!recovery) {
+                if (!current(rows)) return false;
+                replaceItems(view, detached);
+            }
+            view.itemsProperty().addListener(invalidate);
+            view.selectionModelProperty().addListener(invalidate);
+            view.parentProperty().addListener(invalidate);
+            view.getProperties().addListener(ownerChanged);
             if (!current(detached)) return false;
             if (rows instanceof DataSetObservableList<T> list) {
                 list.suspend();
@@ -867,7 +898,22 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
         void run(boolean doMark) {
             try {
-                if (!closeAfterBulk) {
+                synchronized (DSFXAdapter.this) {
+                    if (revoked || closeAfterBulk || dataSet != source || revision != workerAttachmentRevision) {
+                        Platform.runLater(() -> finish(null));
+                        return;
+                    }
+                }
+                if (recovery) {
+                    state.restore(source);
+                    source.executeQuery(false);
+                } else {
+                    state = new MarkState(source.getOrderBy(), SortState.filters(source, true), SortState.filters(source, false));
+                    if (revoked || closeAfterBulk) {
+                        Platform.runLater(() -> finish(null));
+                        return;
+                    }
+                    attempted = true;
                     if (doMark) source.markAllRows(save);
                     else source.unMarkAllRows(save);
                 }
@@ -878,9 +924,21 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             Platform.runLater(() -> finish(null));
         }
 
-        void restore() {
+        void restore(Throwable error) {
+            view.itemsProperty().removeListener(invalidate);
+            view.selectionModelProperty().removeListener(invalidate);
+            view.parentProperty().removeListener(invalidate);
+            view.getProperties().removeListener(ownerChanged);
             if (suspended != null) suspended.resume();
+            suspended = null;
             if (!current(detached)) return;
+            if (error != null && (attempted || recovery)) {
+                legacyFailure = this;
+                emptyProperty.set(true);
+                if (current(detached)) projectCurrentRow(source, null, () -> current(detached));
+                return;
+            }
+            legacyFailure = null;
             updateEmptyProperty();
             int cursor = source.getCurrentRowNum();
             if (!current(detached)) return;
@@ -897,22 +955,26 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
         void finish(Throwable error) {
             try {
-                restore();
+                restore(error);
             } finally {
                 try {
+                    releasing = true;
                     if (release != null) release.run();
                 } finally {
                     synchronized (DSFXAdapter.this) {
                         legacyBulk = false;
-                        if (!current(rows)) retireAttachment();
+                        if (!current(legacyFailure == this ? detached : rows)) retireAttachment();
                     }
                 }
             }
-            if (error != null) deliverBulkMarkError(source, revision, owner, error);
+            var callback = completion;
+            completion = null;
+            if (callback != null && !retiring) callback.accept(error == null, error);
+            else if (error != null && !retiring) deliverBulkMarkError(source, revision, owner, error);
         }
     }
 
-    private void deliverBulkMarkError(IDataSet<T> attachment, long revision, Window owner, Throwable error) {
+    void deliverBulkMarkError(IDataSet<T> attachment, long revision, Window owner, Throwable error) {
         // Ошибка операции сохраняется, даже если её окно или привязка уже сняты.
         boolean current = owner != null && isCurrentBulkMarkOwner(attachment, revision, owner);
         JInvErrorService.handleException(current ? owner : null, error);
@@ -1014,7 +1076,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     /** */
     private boolean marksUnavailable() {
         Query active = query;
-        return legacyBulk || (active != null && active.markingOperation()) || invalidResult != null;
+        return legacyFailure != null || legacyBulk || (active != null && active.markingOperation()) || invalidResult != null;
     }
 
     public boolean hasMarkedRows( ) {
@@ -1211,7 +1273,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
     @Override
     public void dataSetChanged( DataSetEvent e ) {
-        if (legacyBulk || query != null || invalidResult != null) return;
+        if (legacyFailure != null || legacyBulk || query != null || invalidResult != null) return;
         IDataSet<T> attachment = dataSet;
         if (attachment == null || e.getSource() != attachment || !e.isAfter()) return;
         updateEmptyProperty();
@@ -1228,7 +1290,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     /** */
     @Override
     public void navigated(DataSetNavigationEvent<T> e) {
-        if (legacyBulk || query != null || invalidResult != null) return;
+        if (legacyFailure != null || legacyBulk || query != null || invalidResult != null) return;
 
         if (dataSet == null || e.getSource() != dataSet) return;
         if( !insideInSetCurrentRow ) {
@@ -1241,7 +1303,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     /** */
     @Override
     public void rowOperation( DataSetRowEvent<T> event ) {
-        if (legacyBulk || query != null || invalidResult != null) return;
+        if (legacyFailure != null || legacyBulk || query != null || invalidResult != null) return;
         if (dataSet == null || event.getSource() != dataSet) return;
         updateEmptyProperty();
         if (event.getSource() != dataSet) return;
@@ -1280,7 +1342,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     }
 
     public void refreshCurrentRowFromDB() {
-        if (invalidResult != null || legacyBulk || query != null) return;
+        if (legacyFailure != null || invalidResult != null || legacyBulk || query != null) return;
         OptIn request = refresh;
         if (request != null) {
             startQuery(request.form(), true, false, request.completion(), Operation.REFRESH);
@@ -1651,7 +1713,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         }
     }
 
-    private boolean operationBusy() { return legacyBulk || query != null || progressTaskExecutor != null; }
+    private boolean operationBusy() { return legacyFailure != null || legacyBulk || query != null || progressTaskExecutor != null; }
     public boolean isF7Busy() { return operationBusy(); }
 
     private record FilterRequest(List<FilterValue> values, AtomicBoolean cancelled,
@@ -2403,6 +2465,20 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     public void executeQuery(BiConsumer< Boolean, Throwable> clb, IFormStateListener stateListener, boolean parallel, boolean readAllRecords ) {
 
         if (legacyBulk || query != null) throw new IllegalStateException("Exclusive query in progress");
+        LegacyProjection failed = legacyFailure;
+        if (failed != null) {
+            if (!Platform.isFxApplicationThread() || !parallel || readAllRecords || !failed.current(failed.detached)
+                    || !(tableView instanceof JInvTable<?> table)
+                    || stateListener != null && table.getController() != stateListener)
+                throw new IllegalStateException("Legacy mark recovery requires a standard refresh");
+            legacyBulk = true;
+            failed.recovery = true;
+            failed.releasing = false;
+            failed.release = null;
+            failed.completion = clb;
+            launchBulk(failed, table, false);
+            return;
+        }
         if (invalidResult != null) {
             // The standard controller refresh must not run a legacy query behind the placeholder.
             OptIn request = invalidResult.mark() != null ? marking : invalidResult.sort() == null ? f7 : sorting;
@@ -2500,7 +2576,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
     /** Обновление записи */
     public void refreshRow(int index) {
-        if (legacyBulk || query != null || invalidResult != null) return;
+        if (legacyFailure != null || legacyBulk || query != null || invalidResult != null) return;
         var attachment = dataSet;
         long revision = workerAttachmentRevision;
         if (attachment == null) return;
@@ -2668,7 +2744,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     /** */
     @Override
     public void markAction(DataSetMarkEvent<T> event) {
-        if (legacyBulk || query != null || invalidResult != null) return;
+        if (legacyFailure != null || legacyBulk || query != null || invalidResult != null) return;
         if( event.getIndex() != -1 ) {
             refreshRow( event.getIndex() );
             //tableView.requestFocus();
@@ -3005,49 +3081,74 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     }
 
     /** Запуск закачки данных из DataSet */
+    void executeLoader(ProgressCallback<Void, DSFXAdapter<T>> callback) {
+        progressTaskExecutor.allowCancel(true)
+                .stage((Stage)getTable().getScene().getWindow(), bundle.getString("LOAD_ROWS"), false)
+                .callback(callback).indicator(false).execute();
+    }
+
+    private boolean loadingLast;
+    private boolean closeAfterLoader;
+
     public void moveToLast() {
         if (operationBusy() || invalidResult != null) return;
-
         check4Valid();
-
-            IDataSet<T> attachment = getDataSet();
-            long revision = workerAttachmentRevision;
+        var attachment = dataSet;
+        long revision = workerAttachmentRevision;
+        var callback = rowLoader(attachment, revision);
+        // Only the second exit (dialog or actual callback) schedules terminal FX cleanup.
+        class Lifetime {
+            boolean closed, running;
+            synchronized boolean enter() {
+                if (closed) return false;
+                running = true;
+                return true;
+            }
+            synchronized void returned() {
+                running = false;
+                if (closed) Platform.runLater(this::finish);
+            }
+            void closed() {
+                synchronized (this) {
+                    closed = true;
+                    if (running) return;
+                }
+                finish();
+            }
+            void finish() {
+                try {
+                    if (closeAfterLoader || workerAttachmentRevision != revision || dataSet != attachment) return;
+                    attachment.addNavigationListener(DSFXAdapter.this);
+                    int index = attachment.getLoadedRowCount() - (wasCanceled.get() ? 51 : 1);
+                    positionRow(index, attachment);
+                } finally {
+                    try { bulkAppend.setValue(false); }
+                    finally {
+                        synchronized (DSFXAdapter.this) {
+                            progressTaskExecutor = null;
+                            loadingLast = false;
+                            if (closeAfterLoader) retireAttachment();
+                        }
+                    }
+                }
+            }
+        }
+        var lifetime = new Lifetime();
+        synchronized (this) {
+            if (operationBusy() || dataSet != attachment) return;
+            loadingLast = true;
+            progressTaskExecutor = new ProgressTaskExecutor<>();
+        }
+        try {
             attachment.removeNavigationListener(this);
-
             bulkAppend.setValue(true);
-
-            try {
-
-                progressTaskExecutor = new ProgressTaskExecutor<>();
-                progressTaskExecutor
-                        .allowCancel(true)
-                        .stage((Stage)getTable().getScene().getWindow(), bundle.getString("LOAD_ROWS"), false)
-                        .callback(rowLoader(attachment, revision))
-                        .indicator(false)
-                        .execute();
-
-                progressTaskExecutor.isDone();
-            }
-            catch( Throwable th ) {
-                throw th;
-            }
-            finally {
-                progressTaskExecutor = null;
-                if (workerAttachmentRevision == revision && dataSet == attachment)
-                    attachment.addNavigationListener(this);
-            }
-
-        if (workerAttachmentRevision != revision || dataSet != attachment)
-            return;
-
-        int rowCount = wasCanceled.get() ? attachment.getLoadedRowCount() - 51 : attachment.getLoadedRowCount() - 1;
-
-        positionRow(rowCount, attachment);
-
-        Platform.runLater(() -> {
-            if (workerAttachmentRevision == revision && dataSet == attachment)
-                bulkAppend.setValue(false);
-        });
+            executeLoader((progress, parameter) -> {
+                if (!lifetime.enter()) return null;
+                try { return callback.call(progress, parameter); }
+                finally { lifetime.returned(); }
+            });
+            progressTaskExecutor.isDone();
+        } finally { lifetime.closed(); }
     }
 
     /** */
@@ -3082,7 +3183,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             boolean cancelled = progress.isCancelled();
 
             Platform.runLater(() -> {
-                if (workerAttachmentRevision != revision || dataSet != attachment) return;
+                if (closeAfterLoader || workerAttachmentRevision != revision || dataSet != attachment) return;
                 if (completed) eof.set(true);
                 if (workerAttachmentRevision != revision || dataSet != attachment) return;
                 wasCanceled.setValue(cancelled);
