@@ -56,6 +56,12 @@ public class F7DialogFormController extends JInvFXFormController<DSFXAdapter<?>>
 //    }
 
     @Override
+    protected void internalActionsOnClose() throws Exception {
+        if (f7FilterDialog != null) f7FilterDialog.cancelPendingFilter();
+        super.internalActionsOnClose();
+    }
+
+    @Override
     protected boolean onOK ()
     {
         return f7FilterDialog.onOk ();

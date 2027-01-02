@@ -1,0 +1,316 @@
+package ru.inversion.dataset.fx;
+
+import java.util.List;
+import java.util.concurrent.*;
+import javafx.application.Platform;
+import javafx.scene.control.Label;
+import ru.inversion.dataset.*;
+import ru.inversion.fx.app.ThreadPoolManager;
+import ru.inversion.fx.form.*;
+import ru.inversion.fx.form.controls.JInvTable;
+import static ru.inversion.dataset.fx.ExclusiveQuerySmoke.*;
+import static ru.inversion.fx.form.AbstractBaseController.FormReturnEnum.RET_OK;
+
+public final class F7Smoke {
+    enum Mode { LEGACY, APPLY, RESET, LIST, CANCEL_WAIT, REJECT, FILTER_ERROR, QUERY_ERROR,
+        CANCEL_BEFORE, CANCEL_AFTER, CLOSE_BEFORE, CLOSE_AFTER, MODE_BEFORE, MODE_AFTER,
+        STALE_BEFORE, STALE_AFTER, BIG, CUSTOM, LEGACY_FIND }
+    final Mode mode;
+    final List<String> mutableValues = new java.util.ArrayList<>(List.of("abc","def"));
+    final Form form = new Form();
+    final DataSetObservableList<String> rows = new DataSetObservableList<>();
+    final DataSetObservableList<String> replacement = new DataSetObservableList<>();
+    final JInvTable<String> table = new JInvTable<>();
+    final Label label = new Label("initial");
+    final Adapter adapter = new Adapter();
+    final Data data = new Data();
+    final CountDownLatch entered = new CountDownLatch(1);
+    final CountDownLatch release = new CountDownLatch(1);
+    final CompletableFuture<Throwable> done = new CompletableFuture<>();
+    final DataSetException problem = new DataSetException("offline");
+    final Controller controller = new Controller();
+    final Dialog dialog;
+    int submissions, callbacks, ok, writes, releases, waits, violations, changes;
+    volatile boolean owned;
+
+    boolean before() { return mode == Mode.CANCEL_WAIT || mode.name().endsWith("_BEFORE"); }
+    boolean terminal() { return mode.name().startsWith("CLOSE") || stale(); }
+    boolean stale() { return mode.name().startsWith("STALE"); }
+    boolean cancel() { return mode.name().startsWith("CANCEL"); }
+    boolean refused() { return mode == Mode.BIG || mode == Mode.CUSTOM || mode == Mode.LEGACY_FIND; }
+
+    final class Controller extends F7DialogFormController {
+        @Override public ru.inversion.tc.TaskContext getTaskContext() { return null; }
+        @Override public DSFXAdapter<?> getDataObject() { return adapter; }
+        @Override public void close(FormReturnEnum code) {
+            check(code == RET_OK && dialog.apply(), "RET_OK");
+            ok++;
+            adapter.afterF7(code, true);
+        }
+    }
+
+    final class Dialog extends F7FilterDialog {
+        final F7FilterItem item = new F7FilterItem().column("NAME").type(String.class);
+        Dialog() {
+            super(controller);
+            if (mode == Mode.RESET) return;
+            var input = new javafx.scene.control.TextField();
+            item.setControl(input);
+            input.setText("abc");
+            ru.inversion.fx.form.valid.ValidMan.setControlValueChanged(input, true);
+            getMapGroupItems().values().iterator().next().add(item);
+            getControls().put("NAME", input);
+        }
+        boolean apply() { return onOk(); }
+        void cancelDialog() { cancelPendingFilter(); }
+    }
+
+    void barrier() { entered.countDown(); await(release); }
+
+    final class Adapter extends DSFXAdapter<String> {
+        @Override void executeLegacyFinder(javafx.stage.Stage owner,
+                ru.inversion.fx.form.controls.progress.ProgressCallback<Void, DSFXAdapter<String>> callback) {
+            var progress = (ru.inversion.fx.form.controls.progress.IProgressInfo) java.lang.reflect.Proxy.newProxyInstance(
+                    getClass().getClassLoader(), new Class<?>[]{ru.inversion.fx.form.controls.progress.IProgressInfo.class},
+                    (proxy, method, args) -> method.getReturnType() == boolean.class ? false : null);
+            ThreadPoolManager.getInstance().fixedExecutor().execute(() -> {
+                try { callback.call(progress, this); }
+                catch (Throwable ex) { violations++; }
+                finally { Platform.runLater(() -> Platform.exitNestedEventLoop(this, null)); }
+            });
+            Platform.enterNestedEventLoop(this);
+        }
+        void submitFilter(Runnable job) {
+            submissions++;
+            if (mode == Mode.REJECT) throw new RejectedExecutionException();
+            ThreadPoolManager.getInstance().fixedExecutor().execute(() -> {
+                if (before() || mode == Mode.LIST) barrier();
+                job.run();
+            });
+        }
+        @Override public void executeQuery() { data.legacyQueries++; }
+    }
+
+    final class Data extends SQLDataSet<String> {
+        int filters, clears, queries, legacyQueries, competitors, removals;
+        boolean snapshot;
+        void access() { if (owned && Platform.isFxApplicationThread()) violations++; }
+        @Override public int getTotalRowCount() { return 2; }
+        @Override public boolean findRow(int index, java.util.function.Predicate<String> predicate) {
+            owned = true;
+            try {
+                Platform.runLater(() -> {
+                    try {
+                        if (dialog.apply() || submissions != 0 || filters != 0) violations++;
+                        entered.countDown();
+                    } finally { release.countDown(); }
+                });
+                await(release);
+                return true;
+            } finally { owned = false; }
+        }
+        @Override public Class<String> getRowClass() { return String.class; }
+        @Override protected List<String> rows() { access(); return F7Smoke.this.rows; }
+        @Override public List<String> getRows() { return rows(); }
+        @Override public int getCurrentRowNum() { access(); return super.getCurrentRowNum(); }
+        @Override public boolean setCurrentRowNum(int index) { access(); return super.setCurrentRowNum(index); }
+        @Override public void removeDataSetListener(IDataSetListener listener) {
+            access();
+            removals++;
+            super.removeDataSetListener(listener);
+        }
+        @Override public int setFilter(List<? extends IFilterItem> values, boolean execute, boolean refresh)
+                throws DataSetException {
+            filters++;
+            if (execute || refresh) violations++;
+            if (Platform.isFxApplicationThread()) return 1;
+            owned = true;
+            check(rows.isSuspended() && !Thread.holdsLock(adapter), "filter ownership");
+            if (mode == Mode.FILTER_ERROR) { owned = false; throw problem; }
+            snapshot = values.isEmpty() || values.size() == 1 && !(values.get(0) instanceof F7FilterItem)
+                    && "NAME".equals(values.get(0).getColumn()) && "abc".equals(values.get(0).getValue())
+                    && values.get(0).getValueType() == IFilterItem.ValueTypeEnum.VALUE;
+            if (mode == Mode.LIST) snapshot = List.of("abc", "def").equals(values.get(0).getValue())
+                    && values.get(0).getValueType() == IFilterItem.ValueTypeEnum.LIST;
+            return values.isEmpty() ? 0 : 1;
+        }
+        @Override public void clearFilter(boolean execute) {
+            if (execute || Platform.isFxApplicationThread()) violations++;
+            clears++;
+        }
+        @Override public void executeQuery(boolean all) throws DataSetException {
+            queries++;
+            try {
+                check(!all && owned && !Platform.isFxApplicationThread(), "query contract");
+                barrier();
+                rows.clear();
+                rows.addAll(List.of("new", "result"));
+                setCurrentRowNum(1);
+                if (mode == Mode.QUERY_ERROR) throw problem;
+            } finally { owned = false; }
+        }
+        @Override public void executeQuery() { competitors++; }
+        @Override public void refreshCurrentRowFromDB(boolean dependent) { competitors++; }
+        @Override public boolean swappingData() { competitors++; return false; }
+    }
+
+    F7Smoke(Mode mode) throws Exception {
+        this.mode = mode;
+        rows.addAll(List.of("a", "b"));
+        data.setCurrentRowNum(0);
+        table.setReadOnly(true);
+        table.setEditable(false);
+        adapter.bindTable(data, table, false);
+        table.getSelectionModel().clearAndSelect(0);
+        adapter.bindControl(label, null, row -> row, 0);
+        if (mode != Mode.LEGACY) check(adapter.enableExclusiveF7(form, this::completed), "opt-in");
+        if (mode == Mode.LEGACY_FIND) new javafx.scene.Scene(table);
+        dialog = new Dialog();
+        if (mode == Mode.LIST) adapter.setFilterModifier(new DSFXAdapter.IFilterModifier() {
+            @Override public List<? extends IFilterItem> modifyAfter(List<F7FilterItem> values) {
+                if (!Platform.isFxApplicationThread()) violations++;
+                values.get(0).setValue(mutableValues);
+                values.get(0).setValueType(IFilterItem.ValueTypeEnum.LIST);
+                return values;
+            }
+        });
+        if (mode == Mode.BIG) table.setBigTableMode(true);
+        if (mode == Mode.CUSTOM) {
+            var custom = new JInvFXFormController<String>() {
+                @Override public void onRefreshData(DSFXAdapter<?> adapter) { violations++; }
+            };
+            table.getProperties().put(JInvFXFormController.PROPERTY_CONTROLLER,
+                    new javafx.beans.property.SimpleObjectProperty<>(custom));
+        }
+    }
+
+    void completed(Throwable error) {
+        callbacks++;
+        if (owned || rows.isSuspended() || !Platform.isFxApplicationThread() || form.getState() != StateEnum.ACTIVE)
+            violations++;
+        done.complete(error);
+    }
+
+    void start() {
+        if (mode == Mode.LEGACY_FIND) adapter.findRow(row -> true, ignored -> {}, 0);
+        if (mode == Mode.LEGACY_FIND) {
+            check(entered.getCount() == 0 && violations == 0, "legacy find bypass");
+            adapter.close();
+            return;
+        }
+        if (!refused() && mode != Mode.LEGACY)
+            check(adapter.enableExclusivePaging(form, e -> violations++), "page opt-in");
+        form.state.addListener((o, a, b) -> waits++);
+        label.textProperty().addListener(obs -> writes++);
+        rows.addListener((javafx.beans.InvalidationListener) obs -> changes++);
+        table.getProperties().addListener((javafx.collections.MapChangeListener<Object,Object>) c -> {
+            if (c.getValueRemoved() == adapter) {
+                if (owned || rows.isSuspended() || data.removals != 1) violations++;
+                releases++;
+            }
+        });
+        if (mode == Mode.CANCEL_WAIT) form.state.addListener((o, a, b) -> {
+            if (b == StateEnum.WAIT) dialog.cancelDialog();
+        });
+        boolean result = dialog.apply();
+        if (mode == Mode.LEGACY) {
+            check(result && data.filters == 1, "legacy filter");
+            adapter.afterF7(RET_OK, false);
+            check(data.legacyQueries == 1, "legacy query");
+            adapter.close();
+        } else if (refused()) {
+            check(!result && !dialog.isDisabled() && submissions == 0 && callbacks == 0
+                    && data.filters == 0 && data.queries == 0 && waits == 0 && violations == 0, "refusal " + mode);
+            adapter.close();
+        } else check(!result && submissions == 1, "F7 applied on FX before admission " + mode);
+    }
+
+    @SuppressWarnings("unchecked")
+    void busy() {
+        check(dialog.isDisabled() && rows.isSuspended() && table.getItems() != rows && writes == 0
+                && form.getState() == StateEnum.WAIT && !dialog.apply(), "not detached");
+        adapter.findRow(row -> true, value -> violations++, 0);
+        check(!adapter.executeJInvQuery(new Form(), false, e -> violations++), "concurrent query");
+        adapter.refreshCurrentRowFromDB();
+        try {
+            var key = (javafx.event.EventHandler<javafx.scene.input.KeyEvent>)
+                    PagingSmoke.field(adapter, DSFXAdapter.class, "keyPressFilter");
+            var bar = ((ru.inversion.fx.form.controls.skin.JInvTableViewSkin<?>) table.getSkin()).getVerticalScrollBar();
+            bar.setValue(bar.getMax());
+            key.handle(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED, "", "",
+                    javafx.scene.input.KeyCode.PAGE_DOWN, false, false, false, false));
+        } catch (Exception ex) { throw new AssertionError(ex); }
+        if (mode == Mode.LIST) mutableValues.clear();
+        else if (cancel()) dialog.cancelDialog();
+        else if (stale()) table.setItems(replacement);
+        else if (terminal()) { adapter.close(); adapter.close(); }
+        else if (mode == Mode.MODE_BEFORE) table.setReadOnly(false);
+        else if (mode == Mode.MODE_AFTER) table.setEditable(true);
+        check(!adapter.executeJInvQuery(new Form(), false, e -> violations++), "early admission");
+        check(submissions == 1 && callbacks == 0 && releases == 0 && data.removals == 0
+                && data.competitors == 0 && !table.getProperties().containsKey(JInvTable.PROPERTY_FILTER), "busy");
+    }
+
+    void verify(Throwable error) {
+        boolean success = mode == Mode.APPLY || mode == Mode.RESET || mode == Mode.LIST;
+        boolean read = !before() && mode != Mode.REJECT && mode != Mode.FILTER_ERROR;
+        check(callbacks == 1 && waits == 2 && changes == 0 && violations == 0
+                && data.competitors == 0 && data.legacyQueries == 0 && !rows.isSuspended(), "cleanup " + mode);
+        check(data.filters == (before() || mode == Mode.REJECT ? 0 : 1)
+                && data.clears == (mode == Mode.RESET ? 1 : 0) && data.queries == (read ? 1 : 0), "counts");
+        check(!read || data.snapshot, "filter snapshot");
+        check(ok == (success ? 1 : 0) && table.getProperties().containsKey(JInvTable.PROPERTY_FILTER) == success,
+                "success publication " + mode);
+        if (success) check(error == null, "unexpected " + error);
+        else if (mode == Mode.REJECT) check(error instanceof RejectedExecutionException, "reject");
+        else if (mode == Mode.FILTER_ERROR || mode == Mode.QUERY_ERROR) check(error == problem, "error");
+        else check(error instanceof CancellationException, "cancel " + mode + " " + error);
+        if (terminal()) {
+            check(releases == 1 && data.removals == 1 && table.getItems() != rows && writes == 0, "terminal");
+            if (stale()) check(table.getItems() == replacement, "replacement");
+        } else {
+            int cursor = read ? 1 : 0;
+            check(table.getItems() == rows && table.getSelectionModel().getSelectedIndex() == cursor
+                    && data.getCurrentRowNum() == cursor && rows.get(cursor).equals(label.getText())
+                    && releases == 0 && writes == 1, "projection " + mode);
+            if (cancel()) check(adapter.enableExclusiveRefresh(form, e -> violations++), "admission not restored");
+            adapter.close();
+        }
+    }
+
+    static void run(Mode mode) throws Exception {
+        var task = new FutureTask<>(() -> new F7Smoke(mode));
+        Platform.runLater(task);
+        var fixture = task.get(10, TimeUnit.SECONDS);
+        try {
+            fx(fixture::start);
+            if (!fixture.refused() && mode != Mode.LEGACY && mode != Mode.REJECT && mode != Mode.FILTER_ERROR) {
+                await(fixture.entered);
+                fx(fixture::busy);
+            }
+        } finally { fixture.release.countDown(); }
+        if (!fixture.refused() && mode != Mode.LEGACY) {
+            Throwable error = fixture.done.get(10, TimeUnit.SECONDS);
+            fx(() -> fixture.verify(error));
+        }
+        System.out.println("PASS " + mode);
+    }
+
+    public static void main(String[] args) throws Exception {
+        Platform.startup(() -> {});
+        try {
+            int failures = 0;
+            for (Mode mode : Mode.values()) {
+                try { run(mode); }
+                catch (Exception | AssertionError error) {
+                    failures++;
+                    error.printStackTrace();
+                }
+            }
+            check(failures == 0, "failed cases " + failures);
+        } finally {
+            ThreadPoolManager.getInstance().shutdown();
+            Platform.exit();
+        }
+    }
+}

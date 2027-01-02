@@ -101,6 +101,9 @@ public class F7FilterDialog extends GridPane {
 
     private final AbstractBaseController<DSFXAdapter<?>> ctrl;
     private final DSFXAdapter dsAdapter;
+    private final boolean exclusive;
+    private java.util.concurrent.atomic.AtomicBoolean pendingFilter;
+    private boolean applied;
     private final IEntityMetaData metadata;
 
     private final Map<F7FilterGroup, Set<F7FilterItem>> mapGroupItems = new TreeMap<>();
@@ -124,6 +127,7 @@ public class F7FilterDialog extends GridPane {
     {
         this.ctrl        = ctrl;
         this.dsAdapter   = ctrl.getDataObject ();
+        exclusive = dsAdapter != null && dsAdapter.isExclusiveF7();
         this.taskContext = ctrl.getTaskContext ();
 
         if( dsAdapter == null || dsAdapter.getTable () == null )
@@ -454,6 +458,8 @@ public class F7FilterDialog extends GridPane {
     /** */
     protected boolean onOk( )
     {
+        if (applied) return true;
+        if (pendingFilter != null) return false;
         try {
 
             if( !checkValueFields( ) ) {
@@ -619,7 +625,7 @@ public class F7FilterDialog extends GridPane {
 
             }//end for
 
-            if( dsAdapter.getTable() != null )
+            if( !exclusive && dsAdapter.getTable() != null )
                 dsAdapter.getTable().getProperties().put( PROPERTY_FILTER, changedFilterItems );
 
             final List<? extends IFilterItem> changedFilterItemsList;
@@ -629,6 +635,32 @@ public class F7FilterDialog extends GridPane {
             else
                 changedFilterItemsList = changedFilterItems;
 
+            if (exclusive) {
+                // Keep the dialog open until the query succeeds. Re-entering onOk then only accepts RET_OK.
+                var token = new java.util.concurrent.atomic.AtomicBoolean();
+                pendingFilter = token;
+                boolean accepted = false;
+                try {
+                    setDisable(true);
+                    accepted = ((DSFXAdapter<?>) dsAdapter).setFilterValues(changedFilterItemsList, token, error -> {
+                        if (pendingFilter != token) return;
+                        pendingFilter = null;
+                        if (error != null) {
+                            setDisable(false);
+                            return;
+                        }
+                        applied = true;
+                        dsAdapter.getTable().getProperties().put(PROPERTY_FILTER, changedFilterItems);
+                        ctrl.close(AbstractBaseController.FormReturnEnum.RET_OK);
+                    });
+                    return false;
+                } finally {
+                    if (!accepted && pendingFilter == token) {
+                        pendingFilter = null;
+                        setDisable(false);
+                    }
+                }
+            }
             dsAdapter.setFilterValues( changedFilterItemsList );
 
             return true;
@@ -650,6 +682,11 @@ public class F7FilterDialog extends GridPane {
             controlValue = controlValue.toString().replace( "''", "'" );
         }
         return controlValue;
+    }
+
+    protected void cancelPendingFilter() {
+        if (pendingFilter != null) pendingFilter.set(true);
+        pendingFilter = null;
     }
 
     private void onCancel() {
