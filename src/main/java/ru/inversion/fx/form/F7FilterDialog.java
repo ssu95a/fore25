@@ -459,7 +459,7 @@ public class F7FilterDialog extends GridPane {
     protected boolean onOk( )
     {
         if (applied) return true;
-        if (pendingFilter != null) return false;
+        if (pendingFilter != null || dsAdapter.isF7Busy()) return false;
         try {
 
             if( !checkValueFields( ) ) {
@@ -642,7 +642,7 @@ public class F7FilterDialog extends GridPane {
                 boolean accepted = false;
                 try {
                     setDisable(true);
-                    accepted = ((DSFXAdapter<?>) dsAdapter).setFilterValues(changedFilterItemsList, token, error -> {
+                    accepted = ((DSFXAdapter<?>) dsAdapter).setFilterValues(changedFilterItemsList, changedFilterItems, token, error -> {
                         if (pendingFilter != token) return;
                         pendingFilter = null;
                         if (error != null) {
@@ -650,7 +650,6 @@ public class F7FilterDialog extends GridPane {
                             return;
                         }
                         applied = true;
-                        dsAdapter.getTable().getProperties().put(PROPERTY_FILTER, changedFilterItems);
                         ctrl.close(AbstractBaseController.FormReturnEnum.RET_OK);
                     });
                     return false;
@@ -661,6 +660,7 @@ public class F7FilterDialog extends GridPane {
                     }
                 }
             }
+            if (dsAdapter.isF7Busy()) return false;
             dsAdapter.setFilterValues( changedFilterItemsList );
 
             return true;

@@ -12,7 +12,7 @@ import static ru.inversion.dataset.fx.ExclusiveQuerySmoke.*;
 import static ru.inversion.fx.form.AbstractBaseController.FormReturnEnum.RET_OK;
 
 public final class F7Smoke {
-    enum Mode { LEGACY, APPLY, RESET, LIST, CANCEL_WAIT, REJECT, FILTER_ERROR, QUERY_ERROR,
+    enum Mode { LEGACY, LEGACY_BUSY, CANCEL_MUTATED, APPLY, RESET, LIST, CANCEL_WAIT, REJECT, FILTER_ERROR, QUERY_ERROR,
         CANCEL_BEFORE, CANCEL_AFTER, CLOSE_BEFORE, CLOSE_AFTER, MODE_BEFORE, MODE_AFTER,
         STALE_BEFORE, STALE_AFTER, BIG, CUSTOM, LEGACY_FIND }
     final Mode mode;
@@ -93,6 +93,7 @@ public final class F7Smoke {
 
     final class Data extends SQLDataSet<String> {
         int filters, clears, queries, legacyQueries, competitors, removals;
+        String activeFilter = "old";
         boolean snapshot;
         void access() { if (owned && Platform.isFxApplicationThread()) violations++; }
         @Override public int getTotalRowCount() { return 2; }
@@ -132,6 +133,8 @@ public final class F7Smoke {
                     && values.get(0).getValueType() == IFilterItem.ValueTypeEnum.VALUE;
             if (mode == Mode.LIST) snapshot = List.of("abc", "def").equals(values.get(0).getValue())
                     && values.get(0).getValueType() == IFilterItem.ValueTypeEnum.LIST;
+            activeFilter = values.isEmpty() ? null : String.valueOf(values.get(0).getValue());
+            if (mode == Mode.CANCEL_MUTATED) barrier();
             return values.isEmpty() ? 0 : 1;
         }
         @Override public void clearFilter(boolean execute) {
@@ -142,16 +145,21 @@ public final class F7Smoke {
             queries++;
             try {
                 check(!all && owned && !Platform.isFxApplicationThread(), "query contract");
-                barrier();
+                if (mode != Mode.CANCEL_MUTATED) barrier();
                 rows.clear();
-                rows.addAll(List.of("new", "result"));
+                rows.addAll(List.of("new:" + activeFilter, "result"));
                 setCurrentRowNum(1);
                 if (mode == Mode.QUERY_ERROR) throw problem;
             } finally { owned = false; }
         }
         @Override public void executeQuery() { competitors++; }
         @Override public void refreshCurrentRowFromDB(boolean dependent) { competitors++; }
-        @Override public boolean swappingData() { competitors++; return false; }
+        @Override public boolean swappingData() {
+            if (mode != Mode.LEGACY_BUSY) { competitors++; return false; }
+            owned = true;
+            try { barrier(); return false; }
+            finally { owned = false; }
+        }
     }
 
     F7Smoke(Mode mode) throws Exception {
@@ -163,9 +171,11 @@ public final class F7Smoke {
         adapter.bindTable(data, table, false);
         table.getSelectionModel().clearAndSelect(0);
         adapter.bindControl(label, null, row -> row, 0);
-        if (mode != Mode.LEGACY) check(adapter.enableExclusiveF7(form, this::completed), "opt-in");
+        if (mode != Mode.LEGACY && mode != Mode.LEGACY_BUSY) check(adapter.enableExclusiveF7(form, this::completed), "opt-in");
         if (mode == Mode.LEGACY_FIND) new javafx.scene.Scene(table);
         dialog = new Dialog();
+        if (cancel()) table.getProperties().put(JInvTable.PROPERTY_FILTER,
+                List.of(new F7FilterItem().column("NAME").value("old")));
         if (mode == Mode.LIST) adapter.setFilterModifier(new DSFXAdapter.IFilterModifier() {
             @Override public List<? extends IFilterItem> modifyAfter(List<F7FilterItem> values) {
                 if (!Platform.isFxApplicationThread()) violations++;
@@ -226,12 +236,7 @@ public final class F7Smoke {
     }
 
     @SuppressWarnings("unchecked")
-    void busy() {
-        check(dialog.isDisabled() && rows.isSuspended() && table.getItems() != rows && writes == 0
-                && form.getState() == StateEnum.WAIT && !dialog.apply(), "not detached");
-        adapter.findRow(row -> true, value -> violations++, 0);
-        check(!adapter.executeJInvQuery(new Form(), false, e -> violations++), "concurrent query");
-        adapter.refreshCurrentRowFromDB();
+    void pageDown() {
         try {
             var key = (javafx.event.EventHandler<javafx.scene.input.KeyEvent>)
                     PagingSmoke.field(adapter, DSFXAdapter.class, "keyPressFilter");
@@ -240,6 +245,15 @@ public final class F7Smoke {
             key.handle(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED, "", "",
                     javafx.scene.input.KeyCode.PAGE_DOWN, false, false, false, false));
         } catch (Exception ex) { throw new AssertionError(ex); }
+    }
+
+    void busy() {
+        check(dialog.isDisabled() && rows.isSuspended() && table.getItems() != rows && writes == 0
+                && form.getState() == StateEnum.WAIT && !dialog.apply(), "not detached");
+        adapter.findRow(row -> true, value -> violations++, 0);
+        check(!adapter.executeJInvQuery(new Form(), false, e -> violations++), "concurrent query");
+        adapter.refreshCurrentRowFromDB();
+        pageDown();
         if (mode == Mode.LIST) mutableValues.clear();
         else if (cancel()) dialog.cancelDialog();
         else if (stale()) table.setItems(replacement);
@@ -248,18 +262,27 @@ public final class F7Smoke {
         else if (mode == Mode.MODE_AFTER) table.setEditable(true);
         check(!adapter.executeJInvQuery(new Form(), false, e -> violations++), "early admission");
         check(submissions == 1 && callbacks == 0 && releases == 0 && data.removals == 0
-                && data.competitors == 0 && !table.getProperties().containsKey(JInvTable.PROPERTY_FILTER), "busy");
+                && data.competitors == 0 && table.getProperties().containsKey(JInvTable.PROPERTY_FILTER) == cancel(), "busy");
     }
 
     void verify(Throwable error) {
         boolean success = mode == Mode.APPLY || mode == Mode.RESET || mode == Mode.LIST;
         boolean read = !before() && mode != Mode.REJECT && mode != Mode.FILTER_ERROR;
+        if (cancel()) {
+            String expected = before() ? "old" : "abc";
+            var saved = (List<?>) table.getProperties().get(JInvTable.PROPERTY_FILTER);
+            Object value = ((IFilterItem) saved.get(0)).getValue();
+            check(expected.equals(data.activeFilter) && expected.equals(value)
+                    && rows.equals(before() ? List.of("a", "b") : List.of("new:abc", "result"))
+                    && data.queries == (before() ? 0 : 1) && ok == 0,
+                    mode + " filter=" + data.activeFilter + " rows=" + rows + " property=" + value + " queries=" + data.queries);
+        }
         check(callbacks == 1 && waits == 2 && changes == 0 && violations == 0
                 && data.competitors == 0 && data.legacyQueries == 0 && !rows.isSuspended(), "cleanup " + mode);
         check(data.filters == (before() || mode == Mode.REJECT ? 0 : 1)
                 && data.clears == (mode == Mode.RESET ? 1 : 0) && data.queries == (read ? 1 : 0), "counts");
         check(!read || data.snapshot, "filter snapshot");
-        check(ok == (success ? 1 : 0) && table.getProperties().containsKey(JInvTable.PROPERTY_FILTER) == success,
+        check(ok == (success ? 1 : 0) && table.getProperties().containsKey(JInvTable.PROPERTY_FILTER) == (success || cancel() || mode == Mode.MODE_AFTER),
                 "success publication " + mode);
         if (success) check(error == null, "unexpected " + error);
         else if (mode == Mode.REJECT) check(error instanceof RejectedExecutionException, "reject");
@@ -282,6 +305,34 @@ public final class F7Smoke {
         var task = new FutureTask<>(() -> new F7Smoke(mode));
         Platform.runLater(task);
         var fixture = task.get(10, TimeUnit.SECONDS);
+        if (mode == Mode.LEGACY_BUSY) {
+            try {
+                fx(() -> {
+                    check(fixture.adapter.enableExclusivePaging(fixture.form, fixture::completed), "paging");
+                    fixture.pageDown();
+                });
+                await(fixture.entered);
+                fx(() -> {
+                    check(fixture.owned && fixture.rows.isSuspended(), "worker not held");
+                    boolean ok = fixture.dialog.apply();
+                    if (ok) fixture.adapter.afterF7(RET_OK, false);
+                    try { fixture.adapter.setFilterValues(List.of()); }
+                    catch (DataSetException e) { throw new AssertionError(e); }
+                    var source = fixture.data;
+                    check(!ok && source.filters == 0 && source.clears == 0 && source.queries == 0
+                            && source.legacyQueries == 0 && !fixture.table.getProperties().containsKey(JInvTable.PROPERTY_FILTER),
+                            "busy legacy filter calls=" + source.filters + " queries=" + source.legacyQueries);
+                });
+            } finally { fixture.release.countDown(); }
+            check(fixture.done.get(10, TimeUnit.SECONDS) == null, "paging");
+            fx(() -> {
+                check(fixture.callbacks == 1 && fixture.violations == 0 && fixture.dialog.apply()
+                        && fixture.data.filters == 1, "idle legacy");
+                fixture.adapter.close();
+            });
+            System.out.println("PASS " + mode);
+            return;
+        }
         try {
             fx(fixture::start);
             if (!fixture.refused() && mode != Mode.LEGACY && mode != Mode.REJECT && mode != Mode.FILTER_ERROR) {

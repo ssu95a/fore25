@@ -1440,16 +1440,31 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         }
     }
 
-    private record FilterRequest(List<FilterValue> values, AtomicBoolean cancelled) {}
+    public boolean isF7Busy() { return query != null || progressTaskExecutor != null; }
+
+    private record FilterRequest(List<FilterValue> values, AtomicBoolean cancelled,
+                                 List<F7FilterItem> display) {
+        // Preserve the dialog values separately from modifier output without retaining controls.
+        static F7FilterItem snapshot(F7FilterItem item) {
+            var copy = new F7FilterItem().column(item.getColumn()).type(item.getType())
+                    .value(FilterValue.copyValue(item.getValue()));
+            copy.setControlValue(FilterValue.copyValue(item.getControlValue()));
+            copy.setValueType(item.getValueType());
+            copy.setGeneratedExpression(item.isGeneratedExpression());
+            return copy;
+        }
+    }
 
     /** Only for the F7 dialog. The cancellation token is installed before synchronous WAIT listeners run. */
-    public boolean setFilterValues(List<? extends IFilterItem> items, AtomicBoolean cancelled,
+    public boolean setFilterValues(List<? extends IFilterItem> items, List<F7FilterItem> display,
+                                   AtomicBoolean cancelled,
                                    Consumer<Throwable> dialogFinished) {
         if (!Platform.isFxApplicationThread()) throw new IllegalStateException("FX thread required");
         OptIn request = f7;
-        if (request == null || query != null || progressTaskExecutor != null || !standardF7()
+        if (request == null || isF7Busy() || !standardF7()
                 || cancelled.get()) return false;
-        FilterRequest filter = new FilterRequest(items.stream().map(FilterValue::copy).toList(), cancelled);
+        FilterRequest filter = new FilterRequest(items.stream().map(FilterValue::copy).toList(), cancelled,
+                display.stream().map(FilterRequest::snapshot).toList());
         Consumer<Throwable> completion = error -> {
             try { dialogFinished.accept(error); }
             finally { request.completion().accept(error); }
@@ -1777,8 +1792,9 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         void applyFilter() {
             try {
                 requireAdmission();
+                // After admission, changing the filter commits us to reading its rows once.
+                // Cancellation still suppresses RET_OK, but must not strand the old rows.
                 applyFilterValues((ISQLDataSet<?>) source, filter.values);
-                requireAdmission();
                 source.executeQuery(false);
             } catch (Throwable error) {
                 failure = error;
@@ -1849,6 +1865,11 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             });
             if (suspended) rows.resume();
             if (!current(detached) || invalidated || (scan != null && !(kind == Operation.QUERY ? configurationCurrent() : scanConfigurationCurrent()))) return;
+            // The property describes the actual rows, independently of dialog acceptance.
+            if (filter != null && suspended && failure == null) {
+                view.getProperties().put(JInvTable.PROPERTY_FILTER, filter.display);
+                if (!current(detached)) return;
+            }
             if (pageEnd != null) eof.set(pageEnd);
             else if ((kind == Operation.QUERY || filter != null) && jinv && failure == null && suspended) eof.set(false);
             if (!current(detached)) return;
@@ -2239,6 +2260,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
      */
     public void setFilterValues ( List<? extends IFilterItem> filterValues ) throws DataSetException
     {
+        if (isF7Busy()) return;
         IDataSet ds = getDataSet ();
 
         if( isSQL() )
@@ -2269,7 +2291,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
      * @param stage
      */
     public void showFilterDialog ( Stage stage ){
-        showFilterDialog(ViewContext.of( stage ));
+        if (!isF7Busy()) showFilterDialog(ViewContext.of( stage ));
     }
 
     /**
@@ -2277,7 +2299,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
      */
     public void showFilterDialog ( ViewContext viewContext )
     {
-        if (f7 != null && (query != null || progressTaskExecutor != null || !standardF7())) return;
+        if (isF7Busy() || (f7 != null && !standardF7())) return;
         if( !isSQL() )
             return;
 
@@ -2290,7 +2312,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     }
 
     void afterF7(AbstractBaseController.FormReturnEnum result, boolean exclusive) {
-        if (result != RET_OK || exclusive) return;
+        if (result != RET_OK || exclusive || isF7Busy()) return;
         final TableView<T> table = getTable();
         table.getSelectionModel().clearSelection();
         table.getFocusModel().focus(-1);
