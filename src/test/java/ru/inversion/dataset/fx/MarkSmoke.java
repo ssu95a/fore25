@@ -43,7 +43,7 @@ public final class MarkSmoke {
     }
 
 
-    enum Mode { LOADER, RETIRE, SWAP, RETIRE_UN, SWAP_UN, BROKEN, LAST_LEGACY, LAST_OPT, PROJECTION, PLAIN, LEGACY, UNMARK, PARTIAL, KEEP, REPLACE, REJECT, CANCEL_BEFORE, CANCEL_AFTER, CLOSE, STALE, FAILURE, BIG, FIND }
+    enum Mode { LOAD_CLOSE, ERROR_CLOSE, ERROR_STALE, LOADER, RETIRE, SWAP, RETIRE_UN, SWAP_UN, BROKEN, LAST_LEGACY, LAST_OPT, PROJECTION, PLAIN, LEGACY, UNMARK, PARTIAL, KEEP, REPLACE, REJECT, CANCEL_BEFORE, CANCEL_AFTER, CLOSE, STALE, FAILURE, BIG, FIND }
     final CountDownLatch projected = new CountDownLatch(1);
     int removals, loaderStarts, workerNotifications, projections, attachments;
     final javafx.collections.ObservableList<Row> plain = javafx.collections.FXCollections.observableArrayList();
@@ -69,6 +69,8 @@ public final class MarkSmoke {
     boolean received;
     int unmarks;
 
+    int pages;
+    boolean terminalError() { return mode == Mode.ERROR_CLOSE || mode == Mode.ERROR_STALE; }
     boolean extra() { return mode.ordinal() <= Mode.BROKEN.ordinal(); }
     volatile boolean cancelled;
     Runnable queued;
@@ -77,11 +79,12 @@ public final class MarkSmoke {
     final JInvFXFormController<Row> controller = new JInvFXFormController<>();
     class Adapter extends DSFXAdapter<Row> {
         @Override void deliverBulkMarkError(IDataSet<Row> ds, long rev, javafx.stage.Window owner, Throwable e) {
+            if (terminalError() && (owner != null || e == null || !Platform.isFxApplicationThread())) violations++;
             errors++;
             delivered.countDown();
         }
         @Override void submitBulk(Runnable job) {
-            if (extra() && mode != Mode.BROKEN) queued = job;
+            if (extra() && !terminalError() && mode != Mode.BROKEN) queued = job;
             else super.submitBulk(job);
         }
         @Override void executeLoader(ProgressCallback<Void, DSFXAdapter<Row>> callback) {
@@ -93,7 +96,7 @@ public final class MarkSmoke {
                 finally { returned.countDown(); }
             });
             await(entered);
-            cancelled = true;
+            cancelled = mode != Mode.LOAD_CLOSE;
         }
         @Override void submitMark(Runnable job) {
             submissions++;
@@ -130,9 +133,10 @@ public final class MarkSmoke {
             } finally { owned = false; }
         }
         @Override public boolean swappingData() {
+            pages++;
             entered.countDown();
             await(release);
-            return false;
+            return mode == Mode.LOAD_CLOSE && pages == 1;
         }
         void access() { if (owned && Platform.isFxApplicationThread()) violations++; }
         @Override public Class<Row> getRowClass() { return Row.class; }
@@ -207,7 +211,7 @@ public final class MarkSmoke {
                 public void close() {}
                 public List<Row> getNextPage(int size) {
                     if (reads == 1 && !projectionTest()) { entered.countDown(); await(release); }
-                    if ((mode == Mode.PARTIAL || mode == Mode.BROKEN) && reads == 1) {
+                    if ((terminalError() || mode == Mode.PARTIAL || mode == Mode.BROKEN) && reads == 1) {
                         rows.add(new Row());
                         throw new IllegalStateException("partial page");
                     }
@@ -236,7 +240,7 @@ public final class MarkSmoke {
         adapter.bindTable(data, table, true);
         table.getSelectionModel().clearAndSelect(1);
         adapter.bindControl(label, null, row -> {
-            if (projectionTest() || mode == Mode.LAST_LEGACY || mode == Mode.BROKEN) {
+            if (terminalError() || projectionTest() || mode == Mode.LAST_LEGACY || mode == Mode.BROKEN) {
                 if (owned || !Platform.isFxApplicationThread()) violations++;
                 projections++;
                 projected.countDown();
@@ -283,6 +287,32 @@ public final class MarkSmoke {
     }
 
     void reverse() throws Exception {
+        if (mode == Mode.LOAD_CLOSE || terminalError()) {
+            try {
+                fx(() -> {
+                    if (terminalError()) button.fire(); else adapter.moveToLast();
+                });
+                await(entered);
+                fx(() -> {
+                    if (mode == Mode.ERROR_STALE) table.setItems(replacement);
+                    else { adapter.close(); adapter.close(); }
+                    check(releases == 0 && adapter.isF7Busy(), "premature cleanup");
+                });
+            } finally { release.countDown(); }
+            await(returned);
+            await(retired);
+            fx(() -> {
+                check(releases == 1 && violations == 0 && !adapter.isF7Busy(), "terminal cleanup");
+                if (!terminalError()) check(!cancelled && pages == 1, "read after close: " + pages);
+                else {
+                    check(errors == 1, "lost terminal failure " + mode);
+                    check(mutations == 1 && reads == 1 && projections == 0 && callbacks == 0
+                            && table.getItems() != rows && !rows.isSuspended(), "stale result");
+                    if (mode == Mode.ERROR_STALE) check(table.getItems() == replacement, "replacement");
+                }
+            });
+            return;
+        }
         if (mode == Mode.LOADER) {
             try {
                 fx(() -> {

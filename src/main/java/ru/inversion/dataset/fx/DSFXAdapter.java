@@ -970,7 +970,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             var callback = completion;
             completion = null;
             if (callback != null && !retiring) callback.accept(error == null, error);
-            else if (error != null && !retiring) deliverBulkMarkError(source, revision, owner, error);
+            else if (error != null) deliverBulkMarkError(source, revision, retiring ? null : owner, error);
         }
     }
 
@@ -3088,7 +3088,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     }
 
     private boolean loadingLast;
-    private boolean closeAfterLoader;
+    private volatile boolean closeAfterLoader;
 
     public void moveToLast() {
         if (operationBusy() || invalidResult != null) return;
@@ -3155,29 +3155,29 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     private ProgressCallback<Void, DSFXAdapter<T>> rowLoader(IDataSet<T> attachment, long revision) {
         return (progress, p) -> {
             // Чтение поколения допускает вызов, но закрытие не прерывает уже начатую загрузку.
-            if (workerAttachmentRevision != revision) return null;
+            if (closeAfterLoader || workerAttachmentRevision != revision) return null;
             long totalRowCount = attachment.getTotalRowCount();
-            if (workerAttachmentRevision != revision) return null;
+            if (closeAfterLoader || workerAttachmentRevision != revision) return null;
 
             if (totalRowCount <= 0)
                 progress.before("wait ...");
             else
                 progress.begin(0L, totalRowCount, "wait ... ");
 
-            while (!progress.isCancelled() && workerAttachmentRevision == revision && attachment.swappingData()) {
-                if (workerAttachmentRevision != revision) return null;
+            while (!progress.isCancelled() && !closeAfterLoader && workerAttachmentRevision == revision && attachment.swappingData()) {
+                if (closeAfterLoader || workerAttachmentRevision != revision) return null;
                 int loaded = attachment.getLoadedRowCount();
-                if (workerAttachmentRevision != revision) return null;
+                if (closeAfterLoader || workerAttachmentRevision != revision) return null;
                 if (totalRowCount < 0L) {
                     progress.updateMessage(loaded + " ...");
                 } else {
                     int displayedCount = attachment.getLoadedRowCount();
-                    if (workerAttachmentRevision != revision) return null;
+                    if (closeAfterLoader || workerAttachmentRevision != revision) return null;
                     progress.process(loaded, totalRowCount, displayedCount + " из " + totalRowCount);
                 }
             }
 
-            if (workerAttachmentRevision != revision) return null;
+            if (closeAfterLoader || workerAttachmentRevision != revision) return null;
             boolean completed = !progress.isCancelled();
             progress.end("end");
             boolean cancelled = progress.isCancelled();
@@ -3189,7 +3189,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                 wasCanceled.setValue(cancelled);
                 tableView.getSelectionModel().selectLast();
                 Platform.runLater(() -> {
-                    if (workerAttachmentRevision == revision && dataSet == attachment)
+                    if (!closeAfterLoader && workerAttachmentRevision == revision && dataSet == attachment)
                         attachment.setCurrentRow(tableView.getSelectionModel().getSelectedItem());
                 });
             });
