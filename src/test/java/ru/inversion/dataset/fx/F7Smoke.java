@@ -12,7 +12,7 @@ import static ru.inversion.dataset.fx.ExclusiveQuerySmoke.*;
 import static ru.inversion.fx.form.AbstractBaseController.FormReturnEnum.RET_OK;
 
 public final class F7Smoke {
-    enum Mode { LEGACY, LEGACY_BUSY, CANCEL_MUTATED, APPLY, RESET, LIST, CANCEL_WAIT, REJECT, FILTER_ERROR, QUERY_ERROR, QUERY_UNCHANGED,
+    enum Mode { LEGACY, LEGACY_BUSY, CANCEL_MUTATED, APPLY, RESET, LIST, CANCEL_WAIT, REJECT, FILTER_ERROR, QUERY_ERROR, QUERY_UNCHANGED, QUERY_CLEAR, QUERY_PARTIAL,
         CANCEL_BEFORE, CANCEL_AFTER, CLOSE_BEFORE, CLOSE_AFTER, MODE_BEFORE, MODE_AFTER,
         STALE_BEFORE, STALE_AFTER, BIG, CUSTOM, LEGACY_FIND }
     final Mode mode;
@@ -36,7 +36,11 @@ public final class F7Smoke {
     boolean before() { return mode == Mode.CANCEL_WAIT || mode.name().endsWith("_BEFORE"); }
     boolean terminal() { return mode.name().startsWith("CLOSE") || stale(); }
     boolean stale() { return mode.name().startsWith("STALE"); }
-    boolean hasOldFilter() { return cancel() || mode == Mode.QUERY_ERROR || mode == Mode.QUERY_UNCHANGED; }
+    boolean brokenReader() { return mode.name().startsWith("QUERY_"); }
+    boolean hasOldFilter() { return cancel() || brokenReader(); }
+    final CompletableFuture<Throwable> failedRetry = new CompletableFuture<>();
+    final CompletableFuture<Throwable> fresh = new CompletableFuture<>();
+    final CompletableFuture<Throwable> paged = new CompletableFuture<>();
     boolean cancel() { return mode.name().startsWith("CANCEL"); }
     boolean refused() { return mode == Mode.BIG || mode == Mode.CUSTOM || mode == Mode.LEGACY_FIND; }
 
@@ -145,10 +149,23 @@ public final class F7Smoke {
         @Override public void executeQuery(boolean all) throws DataSetException {
             queries++;
             try {
-                check(!all && owned && !Platform.isFxApplicationThread(), "query contract");
+                check(!all && !Platform.isFxApplicationThread() && rows.isSuspended(), "query contract");
+                if (queries == 2 && mode == Mode.QUERY_PARTIAL) throw problem;
+                if (queries >= 2 && brokenReader()) {
+                    rows.clear();
+                    rows.addAll(List.of("fresh:" + activeFilter, "current"));
+                    setCurrentRowNum(1);
+                    return;
+                }
+                check(owned, "filter ownership");
                 if (mode != Mode.CANCEL_MUTATED) barrier();
                 if (mode == Mode.QUERY_UNCHANGED) throw problem;
                 rows.clear();
+                if (mode == Mode.QUERY_CLEAR) throw problem;
+                if (mode == Mode.QUERY_PARTIAL) {
+                    rows.add("partial");
+                    throw problem;
+                }
                 rows.addAll(List.of("new:" + activeFilter, "result"));
                 setCurrentRowNum(1);
                 if (mode == Mode.QUERY_ERROR) throw problem;
@@ -211,7 +228,7 @@ public final class F7Smoke {
             return;
         }
         if (!refused() && mode != Mode.LEGACY)
-            check(adapter.enableExclusivePaging(form, e -> violations++), "page opt-in");
+            check(adapter.enableExclusivePaging(form, e -> { if (!paged.complete(e)) violations++; }), "page opt-in");
         form.state.addListener((o, a, b) -> waits++);
         label.textProperty().addListener(obs -> writes++);
         rows.addListener((javafx.beans.InvalidationListener) obs -> changes++);
@@ -270,14 +287,24 @@ public final class F7Smoke {
     void verify(Throwable error) {
         boolean success = mode == Mode.APPLY || mode == Mode.RESET || mode == Mode.LIST;
         boolean read = !before() && mode != Mode.REJECT && mode != Mode.FILTER_ERROR;
-        if (mode == Mode.QUERY_UNCHANGED) {
+        if (brokenReader()) {
             check(error == problem && callbacks == 1 && waits == 2 && ok == 0 && !rows.isSuspended()
                     && violations == 0 && data.filters == 1 && data.queries == 1 && data.legacyQueries == 0
-                    && "abc".equals(data.activeFilter) && rows.equals(List.of("a", "b"))
-                    && table.getItems().isEmpty() && table.getSelectionModel().isEmpty()
-                    && (label.getText() == null || label.getText().isEmpty())
-                    && !table.getProperties().containsKey(JInvTable.PROPERTY_FILTER)
-                    && releases == 1 && data.removals == 1, "old rows exposed under new filter");
+                    && "abc".equals(data.activeFilter), "query error delivery");
+            check(!table.getProperties().containsKey(JInvTable.PROPERTY_FILTER)
+                    && table.getItems() != rows && table.getItems().isEmpty() && table.getSelectionModel().isEmpty()
+                    && (label.getText() == null || label.getText().isEmpty()) && adapter.emptyProperty().get(),
+                    "untrusted result published " + mode);
+            check(releases == 0 && data.removals == 0 && table.getProperties().get(
+                    DSFXAdapter.PROPERTY_DATA_SET_ADAPTER) == adapter, "lost recovery owner " + mode);
+            pageDown();
+            adapter.findRow(row -> true, value -> violations++, 0);
+            adapter.refreshCurrentRowFromDB();
+            check(!paged.isDone() && data.competitors == 0 && data.queries == 1 && waits == 2
+                    && form.getState() == StateEnum.ACTIVE, "invalid reader admitted");
+            if (mode == Mode.QUERY_PARTIAL)
+                check(adapter.executeJInvQuery(form, false, failedRetry::complete), "retry refused");
+            else check(adapter.executeJInvQuery(form, false, fresh::complete), "fresh query refused");
             return;
         }
         if (hasOldFilter()) {
@@ -355,6 +382,36 @@ public final class F7Smoke {
         if (!fixture.refused() && mode != Mode.LEGACY) {
             Throwable error = fixture.done.get(10, TimeUnit.SECONDS);
             fx(() -> fixture.verify(error));
+            if (fixture.brokenReader()) {
+                boolean retry = mode == Mode.QUERY_PARTIAL;
+                if (retry) {
+                    check(fixture.failedRetry.get(10, TimeUnit.SECONDS) == fixture.problem, "retry error");
+                    fx(() -> {
+                        fixture.pageDown();
+                        check(fixture.table.getItems().isEmpty() && fixture.data.competitors == 0
+                                && !fixture.table.getProperties().containsKey(JInvTable.PROPERTY_FILTER)
+                                && fixture.form.getState() == StateEnum.ACTIVE, "failed retry exposed rows");
+                        check(fixture.adapter.executeJInvQuery(fixture.form, false, fixture.fresh::complete), "fresh refused");
+                    });
+                }
+                check(fixture.fresh.get(10, TimeUnit.SECONDS) == null, "fresh query failed");
+                fx(() -> {
+                    var saved = (List<?>) fixture.table.getProperties().get(JInvTable.PROPERTY_FILTER);
+                    check(fixture.data.filters == 1 && fixture.data.queries == (retry ? 3 : 2) && fixture.callbacks == 1
+                            && fixture.ok == 0 && fixture.table.getItems() == fixture.rows
+                            && fixture.rows.equals(List.of("fresh:abc", "current"))
+                            && fixture.table.getSelectionModel().getSelectedIndex() == 1
+                            && "current".equals(fixture.label.getText()) && !fixture.adapter.emptyProperty().get()
+                            && "abc".equals(((IFilterItem) saved.get(0)).getValue()), "fresh projection");
+                    fixture.pageDown();
+                });
+                check(fixture.paged.get(10, TimeUnit.SECONDS) == null, "page after fresh query");
+                fx(() -> {
+                    check(fixture.data.competitors == 1 && fixture.violations == 0 && fixture.waits == (retry ? 8 : 6)
+                            && fixture.data.queries == (retry ? 3 : 2) && fixture.callbacks == 1, "page admission");
+                    fixture.adapter.close();
+                });
+            }
         }
         System.out.println("PASS " + mode);
     }

@@ -398,7 +398,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         }
 
         private boolean current(IDataSet<T> source) {
-            return query == null && source != null && dataSet == source && swappingScrollBinding == this && ownsProjection();
+            return query == null && invalidResult == null && source != null && dataSet == source && swappingScrollBinding == this && ownsProjection();
         }
 
         private void selectLastIfCurrent() {
@@ -648,6 +648,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         refresh = null;
         finder = null;
         f7 = null;
+        invalidResult = null;
         if (toolbarMarks != null) {
             toolbarMarks.unbindBidirectional(savePrevMarkedRowsProperty);
             toolbarMarks = null;
@@ -1140,7 +1141,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
     @Override
     public void dataSetChanged( DataSetEvent e ) {
-        if (query != null) return;
+        if (query != null || invalidResult != null) return;
         IDataSet<T> attachment = dataSet;
         if (attachment == null || e.getSource() != attachment || !e.isAfter()) return;
         updateEmptyProperty();
@@ -1157,7 +1158,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     /** */
     @Override
     public void navigated(DataSetNavigationEvent<T> e) {
-        if (query != null) return;
+        if (query != null || invalidResult != null) return;
 
         if (dataSet == null || e.getSource() != dataSet) return;
         if( !insideInSetCurrentRow ) {
@@ -1170,7 +1171,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     /** */
     @Override
     public void rowOperation( DataSetRowEvent<T> event ) {
-        if (query != null) return;
+        if (query != null || invalidResult != null) return;
         if (dataSet == null || event.getSource() != dataSet) return;
         updateEmptyProperty();
         if (event.getSource() != dataSet) return;
@@ -1209,7 +1210,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     }
 
     public void refreshCurrentRowFromDB() {
-        if (query != null) return;
+        if (invalidResult != null || query != null) return;
         OptIn request = refresh;
         if (request != null) {
             startQuery(request.form(), true, false, request.completion(), Operation.REFRESH);
@@ -1391,6 +1392,10 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     private volatile OptIn refresh;
     private volatile OptIn finder;
     private OptIn f7;
+    // Keep ownership, but expose only an empty projection until an explicit query succeeds.
+    private record InvalidResult<E>(DataSetObservableList<E> rows, ObservableList<E> placeholder,
+                                    List<F7FilterItem> display) {}
+    private volatile InvalidResult<T> invalidResult;
 
     synchronized boolean enableExclusiveF7(IFormStateListener form, Consumer<Throwable> completion) {
         if (!Platform.isFxApplicationThread()) throw new IllegalStateException("FX thread required");
@@ -1539,7 +1544,8 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                 || tableView.itemsProperty().isBound() || tableView.getSelectionModel() == null
                 || tableView.getSelectionModel().selectedIndexProperty() != selectionIndex
                 || form == null || form.getFormWait() == null || form.getState() != StateEnum.ACTIVE
-                || !(tableView.getItems() instanceof DataSetObservableList<T> rows)
+                || (invalidResult != null && tableView.getItems() != invalidResult.placeholder())
+                || !((invalidResult == null ? tableView.getItems() : invalidResult.rows()) instanceof DataSetObservableList<T> rows)
                 || rows.isSuspended() || rows.isPublishing() || dataSet.getRows() != rows)
             return null;
         return rows;
@@ -1561,6 +1567,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         java.util.Objects.requireNonNull(completion);
         Query operation;
         synchronized (this) {
+            if (invalidResult != null && (!jinv || kind != Operation.QUERY && kind != Operation.FILTER)) return false;
             DataSetObservableList<T> rows = availableRows(form, jinv);
             if (rows == null || (filter != null && !standardF7())) return false;
             ScanConfig scan = null;
@@ -1581,7 +1588,8 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     private final class Query {
         final IDataSet<T> source = dataSet;
         final TableView<T> view = tableView;
-        final ObservableList<T> detached = FXCollections.observableArrayList();
+        final InvalidResult<T> recovery = invalidResult;
+        final ObservableList<T> detached = recovery == null ? FXCollections.observableArrayList() : recovery.placeholder();
         final DataSetObservableList<T> rows;
         final Consumer<Throwable> completion;
         volatile boolean closing;
@@ -1629,8 +1637,8 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
         boolean prepare(IFormStateListener form) {
             releaseWait = FormWait.acquire(form, new ru.inversion.fx.form.action.JInvAction(),
-                    scan == null && kind == Operation.QUERY ? null : this::waitRetired);
-            if (!current(rows) || form.getState() != StateEnum.WAIT)
+                    scan == null && kind == Operation.QUERY && recovery == null ? null : this::waitRetired);
+            if (!current(recovery == null ? rows : detached) || form.getState() != StateEnum.WAIT)
                 throw new IllegalStateException("Query preparation interrupted");
             if (jinv && !configurationCurrent()) return false;
             view.setItems(detached);
@@ -1664,6 +1672,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                 else if (search != null) submitFind(this::rowFinder);
                 else submitPage(this::fetchPage);
             } else if (scan == null) {
+                if (recovery != null) watch();
                 ru.inversion.fx.app.ThreadPoolManager.getInstance().fixedExecutor()
                         .execute(() -> execute(readAllRecords, false));
             } else {
@@ -1693,7 +1702,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         final javafx.beans.InvalidationListener invalidate = ignored -> invalidated = true;
         final javafx.collections.MapChangeListener<Object, Object> ownership = change -> {
             Object key = change.getKey();
-            if (isFilter() && JInvTable.PROPERTY_BIG_TABLE.equals(key)) {
+            if ((isFilter() || recovering()) && JInvTable.PROPERTY_BIG_TABLE.equals(key)) {
                 modeRevoked = true;
                 return;
             }
@@ -1703,12 +1712,13 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         };
 
         boolean isFilter() { return filter != null; }
+        boolean recovering() { return recovery != null; }
 
         void watch() {
             controllerProperty = ((JInvTable<?>) view).controllerProperty();
             if (controllerProperty != null) controllerProperty.addListener(invalidate);
             view.parentProperty().addListener(invalidate);
-            if (kind != Operation.QUERY) {
+            if (kind != Operation.QUERY || recovery != null) {
                 ((JInvTable<?>) view).readOnlyProperty().addListener(revokeMode);
                 view.editableProperty().addListener(revokeMode);
             }
@@ -1720,7 +1730,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         void unwatch() {
             if (controllerProperty != null) controllerProperty.removeListener(invalidate);
             view.parentProperty().removeListener(invalidate);
-            if (kind != Operation.QUERY) {
+            if (kind != Operation.QUERY || recovery != null) {
                 ((JInvTable<?>) view).readOnlyProperty().removeListener(revokeMode);
                 view.editableProperty().removeListener(revokeMode);
             }
@@ -1779,9 +1789,10 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
         void execute(boolean readAllRecords, boolean reset) {
             try {
-                if (scan != null) requireAdmission();
+                if (scan != null || recovery != null) requireAdmission();
                 if (reset) ((XXIDataSet<?>) source).setOrderBy(null);
                 source.executeQuery(readAllRecords);
+                querySucceeded = true;
             } catch (Throwable error) {
                 failure = error;
             } finally {
@@ -1790,32 +1801,18 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         }
 
         boolean filterApplied;
-        boolean uncertainRows;
+        boolean querySucceeded;
 
         void applyFilter() {
-            Object[] previous = null;
             try {
                 requireAdmission();
-                previous = rows.toArray();
-                requireAdmission();
-                // After admission, changing the filter commits us to reading its rows once.
-                // Cancellation still suppresses RET_OK, but must not strand the old rows.
+                // Once the filter changes, attempt its query exactly once, even on late cancellation.
                 applyFilterValues((ISQLDataSet<?>) source, filter.values);
                 filterApplied = true;
                 source.executeQuery(false);
+                querySucceeded = true;
             } catch (Throwable error) {
                 failure = error;
-                if (filterApplied) {
-                    // SQLDataSet can fail before clearing the old result. A reused row cannot
-                    // safely be attributed to this query, even when its values compare equal.
-                    uncertainRows = true;
-                    Object[] original = previous;
-                    cleanup(() -> {
-                        var old = new java.util.IdentityHashMap<Object, Boolean>();
-                        for (Object row : original) old.put(row, true);
-                        uncertainRows = rows.stream().anyMatch(old::containsKey);
-                    });
-                }
             } finally {
                 Platform.runLater(this::finish);
             }
@@ -1883,17 +1880,18 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             });
             if (suspended) rows.resume();
             if (!current(detached) || invalidated || (scan != null && !(kind == Operation.QUERY ? configurationCurrent() : scanConfigurationCurrent()))) return;
-            // The property describes the actual rows, independently of dialog acceptance.
-            if (uncertainRows) {
-                // Leave the empty list detached. finish() retires the binding after WAIT.
-                // Do not clear the caller's DataSet or present old rows under a new filter.
-                view.getProperties().remove(JInvTable.PROPERTY_FILTER);
-                if (current(detached)) emptyProperty.set(true);
-                if (current(detached)) projectCurrentRow(source, null, () -> current(detached));
-                return;
-            }
-            if (filterApplied) {
-                view.getProperties().put(JInvTable.PROPERTY_FILTER, filter.display);
+            if (filterApplied || recovery != null) {
+                List<F7FilterItem> display = filterApplied ? filter.display : recovery.display();
+                if (!querySucceeded) {
+                    // Neither an empty page nor partial rows prove that the reader is usable.
+                    invalidResult = new InvalidResult<>(rows, detached, display);
+                    view.getProperties().remove(JInvTable.PROPERTY_FILTER);
+                    if (current(detached)) emptyProperty.set(true);
+                    if (current(detached)) projectCurrentRow(source, null, () -> current(detached));
+                    return;
+                }
+                invalidResult = null;
+                view.getProperties().put(JInvTable.PROPERTY_FILTER, display);
                 if (!current(detached)) return;
             }
             if (pageEnd != null) eof.set(pageEnd);
@@ -1925,7 +1923,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         }
 
         void finish(boolean accepted) {
-            if ((scan != null || kind != Operation.QUERY) && suspended) cleanup(this::unwatch);
+            if ((scan != null || kind != Operation.QUERY || recovery != null) && suspended) cleanup(this::unwatch);
             cleanup(this::restore);
             // ACTIVE listeners run synchronously. Keep admission closed through WAIT release.
             if (releaseWait != null) {
@@ -1936,7 +1934,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                 // WAIT listeners can also replace items or transfer table ownership.
                 if (filter != null && failure == null && (!eligible() || !current(rows) || !standardF7()))
                     failure = new java.util.concurrent.CancellationException("F7 no longer current");
-                if (!current(rows)) cleanup(DSFXAdapter.this::retireAttachment);
+                if (!current(invalidResult == null ? rows : invalidResult.placeholder())) cleanup(DSFXAdapter.this::retireAttachment);
                 query = null;
             }
             if (accepted && search != null && current(rows) && dataSet == source) {
@@ -2196,7 +2194,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
     /** Обновление записи */
     public void refreshRow(int index) {
-        if (query != null) return;
+        if (query != null || invalidResult != null) return;
         var attachment = dataSet;
         long revision = workerAttachmentRevision;
         if (attachment == null) return;
@@ -2286,7 +2284,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
      */
     public void setFilterValues ( List<? extends IFilterItem> filterValues ) throws DataSetException
     {
-        if (isF7Busy()) return;
+        if (isF7Busy() || invalidResult != null) return;
         IDataSet ds = getDataSet ();
 
         if( isSQL() )
@@ -2364,7 +2362,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     /** */
     @Override
     public void markAction(DataSetMarkEvent<T> event) {
-        if (query != null) return;
+        if (query != null || invalidResult != null) return;
         if( event.getIndex() != -1 ) {
             refreshRow( event.getIndex() );
             //tableView.requestFocus();
@@ -2667,7 +2665,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
      */
     public void findRow( Predicate<T> predicate, Consumer<Boolean> onSearchResult, int startRowIndex )
     {
-        if (query != null || progressTaskExecutor != null) return;
+        if (invalidResult != null || query != null || progressTaskExecutor != null) return;
         OptIn request = finder;
         if (request != null) {
             if (!Platform.isFxApplicationThread()) throw new IllegalStateException("FX thread required");
@@ -2701,6 +2699,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
     /** Запуск закачки данных из DataSet */
     public void moveToLast() {
+        if (invalidResult != null) return;
 
         check4Valid();
 
