@@ -648,6 +648,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         refresh = null;
         finder = null;
         f7 = null;
+        sorting = null;
         invalidResult = null;
         if (toolbarMarks != null) {
             toolbarMarks.unbindBidirectional(savePrevMarkedRowsProperty);
@@ -1386,15 +1387,74 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         return true;
     }
 
-    private enum Operation { QUERY, PAGE, REFRESH, FIND, FILTER }
+    private enum Operation { QUERY, PAGE, REFRESH, FIND, FILTER, SORT }
     private record OptIn(IFormStateListener form, Consumer<Throwable> completion) {}
     private OptIn paging;
     private volatile OptIn refresh;
     private volatile OptIn finder;
     private OptIn f7;
+    private OptIn sorting;
+
+    synchronized boolean enableExclusiveSort(IFormStateListener form, Consumer<Throwable> completion) {
+        if (!Platform.isFxApplicationThread()) throw new IllegalStateException("FX thread required");
+        if (sorting != null || completion == null || !(dataSet instanceof SQLDataSet<?>)
+                || invalidResult != null || availableRows(form, true) == null
+                || ((JInvTable<?>) tableView).isBigTableMode()) return false;
+        sorting = new OptIn(form, completion);
+        workerAttachmentRevision++;
+        return true;
+    }
+
+    /** Called by OrderByManager on FX. Only an idle, non-opted-in table may use legacy sorting. */
+    public boolean handleTableSort(OrderByManager<T> sender, String orderBy) {
+        if (query != null || progressTaskExecutor != null || invalidResult != null || installingTable
+                || tableView == null || sender != orderByManager || !ownsProjection()) return true;
+        OptIn request = sorting;
+        if (request == null) return false;
+        if (!Platform.isFxApplicationThread()) throw new IllegalStateException("FX thread required");
+        if (!((JInvTable<?>) tableView).isBigTableMode())
+            startQuery(request.form(), true, false, request.completion(), Operation.SORT, null, null,
+                    new SortRequest<>(orderBy, List.copyOf(tableView.getSortOrder())));
+        return true;
+    }
+
+    synchronized void cancelExclusiveSort() {
+        if (query != null && query.sort != null) query.sort.cancelled.set(true);
+    }
+
+    void submitSort(Runnable job) {
+        ru.inversion.fx.app.ThreadPoolManager.getInstance().fixedExecutor().execute(job);
+    }
+
+    private record SortRequest<E>(String expression, List<TableColumn<E, ?>> columns, AtomicBoolean cancelled) {
+        SortRequest(String expression, List<TableColumn<E, ?>> columns) {
+            this(expression, columns, new AtomicBoolean());
+        }
+    }
+
+    // Startup failure removes pre predicates. Retain SQL predicates, not the F7 display objects.
+    private record SortState<E>(SortRequest<E> request, List<String> temporary, List<String> other) {
+        static List<String> filters(ISQLDataSet<?> source, boolean temporary) {
+            return source.predicates().values().stream().filter(p -> p.isTemporary() == temporary)
+                    .map(p -> temporary ? p.getFilterStr() : p.getType() + ":" + p.getFilterStr()).sorted().toList();
+        }
+
+        void restore(ISQLDataSet<?> source) {
+            if (!other.equals(filters(source, false)))
+                throw new IllegalStateException("Non-F7 predicates changed during sort");
+            if (!temporary.equals(filters(source, true))) {
+                source.clearFilter(false);
+                for (String predicate : temporary) source.setFilter(predicate, false, true);
+                if (!temporary.equals(filters(source, true)))
+                    throw new IllegalStateException("Cannot restore F7 predicates");
+            }
+            source.setOrderBy(request.expression());
+        }
+    }
+
     // Keep ownership, but expose only an empty projection until an explicit query succeeds.
     private record InvalidResult<E>(DataSetObservableList<E> rows, ObservableList<E> placeholder,
-                                    List<F7FilterItem> display, List<FilterValue> values) {}
+                                    List<F7FilterItem> display, List<FilterValue> values, SortState<E> sort) {}
     private volatile InvalidResult<T> invalidResult;
 
     synchronized boolean enableExclusiveF7(IFormStateListener form, Consumer<Throwable> completion) {
@@ -1474,7 +1534,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             try { dialogFinished.accept(error); }
             finally { request.completion().accept(error); }
         };
-        return startQuery(request.form(), true, false, completion, Operation.FILTER, null, filter);
+        return startQuery(request.form(), true, false, completion, Operation.FILTER, null, filter, null);
     }
 
     void submitRecovery(Runnable job) {
@@ -1562,25 +1622,27 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
     private boolean startQuery(IFormStateListener form, boolean jinv, boolean readAllRecords,
                                Consumer<Throwable> completion, Operation kind) {
-        return startQuery(form, jinv, readAllRecords, completion, kind, null, null);
+        return startQuery(form, jinv, readAllRecords, completion, kind, null, null, null);
     }
 
     private boolean startQuery(IFormStateListener form, boolean jinv, boolean readAllRecords,
-                               Consumer<Throwable> completion, Operation kind, Search search, FilterRequest filter) {
+                               Consumer<Throwable> completion, Operation kind, Search search, FilterRequest filter, SortRequest<T> sort) {
         if (!Platform.isFxApplicationThread()) throw new IllegalStateException("FX thread required");
         java.util.Objects.requireNonNull(completion);
         Query operation;
         synchronized (this) {
             if (invalidResult != null && (!jinv || kind != Operation.QUERY && kind != Operation.FILTER)) return false;
             DataSetObservableList<T> rows = availableRows(form, jinv);
-            if (rows == null || ((filter != null || invalidResult != null) && !standardF7())) return false;
+            boolean sortingRequest = sort != null || (invalidResult != null && invalidResult.sort() != null);
+            if (rows == null || (sortingRequest && (filter != null || ((JInvTable<?>) tableView).isBigTableMode()))
+                    || (!sortingRequest && (filter != null || invalidResult != null) && !standardF7())) return false;
             ScanConfig scan = null;
             if (jinv && ((JInvTable<?>) tableView).isBigTableMode()) {
                 scan = scanConfig((JInvTable<?>) tableView);
                 if (scan == null) return false;
             }
             emptyProperty();
-            operation = new Query(rows, jinv, scan, completion, kind, search, filter);
+            operation = new Query(rows, jinv, scan, completion, kind, search, filter, sort);
             if (kind == Operation.REFRESH && operation.target == null) return false;
             query = operation;
             workerAttachmentRevision++;
@@ -1607,11 +1669,15 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         final Operation kind;
         final Search search;
         final FilterRequest filter;
+        final SortRequest<T> sort;
+        SortState<T> sorted;
+        boolean sortingOperation() { return sort != null || recovery != null && recovery.sort() != null; }
         final T target;
         final int savedCursor;
         Boolean pageEnd;
 
-        Query(DataSetObservableList<T> rows, boolean jinv, ScanConfig scan, Consumer<Throwable> completion, Operation kind, Search search, FilterRequest filter) {
+        Query(DataSetObservableList<T> rows, boolean jinv, ScanConfig scan, Consumer<Throwable> completion, Operation kind, Search search, FilterRequest filter, SortRequest<T> sort) {
+            this.sort = sort;
             this.search = search;
             this.filter = filter;
             this.kind = kind;
@@ -1672,6 +1738,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             if (kind != Operation.QUERY) {
                 watch();
                 if (kind == Operation.REFRESH) submitRefresh(this::refreshRow);
+                else if (sort != null) submitSort(this::sortRows);
                 else if (filter != null) submitFilter(this::applyFilter);
                 else if (search != null) submitFind(this::rowFinder);
                 else submitPage(this::fetchPage);
@@ -1688,7 +1755,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         }
 
         boolean configurationCurrent() {
-            return supportsJInvQuery() && scanConfigurationCurrent() && ((filter == null && recovery == null) || standardF7());
+            return supportsJInvQuery() && scanConfigurationCurrent() && (sortingOperation() || (filter == null && recovery == null) || standardF7());
         }
 
         boolean scanConfigurationCurrent() {
@@ -1708,7 +1775,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         final javafx.beans.InvalidationListener invalidate = ignored -> invalidated = true;
         final javafx.collections.MapChangeListener<Object, Object> ownership = change -> {
             Object key = change.getKey();
-            if ((isFilter() || recovering()) && JInvTable.PROPERTY_BIG_TABLE.equals(key)) {
+            if ((isFilter() || recovering() || sortingOperation()) && JInvTable.PROPERTY_BIG_TABLE.equals(key)) {
                 modeRevoked = true;
                 return;
             }
@@ -1747,6 +1814,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
         boolean eligible() {
             return query == this && !closing && !invalidated && !modeRevoked && dataSet == source
+                    && (sort == null || !sort.cancelled.get())
                     && (search == null || !search.cancelled) && (filter == null || !filter.cancelled.get());
         }
 
@@ -1798,9 +1866,27 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                 if (scan != null || recovery != null) requireAdmission();
                 // SQLDataSet removes pending predicates when reader startup fails.
                 // Rebuild the temporary filter from the SQL snapshot, not the dialog display.
-                if (recovery != null) applyFilterValues((ISQLDataSet<?>) source, recovery.values());
+                if (sortingOperation()) recovery.sort().restore((ISQLDataSet<?>) source);
+                else if (recovery != null) applyFilterValues((ISQLDataSet<?>) source, recovery.values());
                 if (reset) ((XXIDataSet<?>) source).setOrderBy(null);
                 source.executeQuery(readAllRecords);
+                querySucceeded = true;
+            } catch (Throwable error) {
+                failure = error;
+            } finally {
+                Platform.runLater(this::finish);
+            }
+        }
+
+        void sortRows() {
+            try {
+                requireAdmission();
+                ISQLDataSet<?> sql = (ISQLDataSet<?>) source;
+                var state = new SortState<>(sort, SortState.filters(sql, true), SortState.filters(sql, false));
+                requireAdmission();
+                sorted = state;
+                sql.setOrderBy(sort.expression());
+                source.executeQuery(false);
                 querySucceeded = true;
             } catch (Throwable error) {
                 failure = error;
@@ -1889,29 +1975,35 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             });
             if (suspended) rows.resume();
             if (!current(detached) || invalidated || (scan != null && !(kind == Operation.QUERY ? configurationCurrent() : scanConfigurationCurrent()))) return;
-            if (filterApplied || recovery != null) {
-                List<F7FilterItem> display = filterApplied ? filter.display : recovery.display();
+            if (filterApplied || recovery != null || sorted != null) {
                 if (!querySucceeded) {
-                    // Neither an empty page nor partial rows prove that the reader is usable.
-                    invalidResult = new InvalidResult<>(rows, detached, display,
-                            filterApplied ? filter.values : recovery.values());
-                    view.getProperties().remove(JInvTable.PROPERTY_FILTER);
+                    if (sorted != null) invalidResult = new InvalidResult<>(rows, detached, null, null, sorted);
+                    else if (filterApplied)
+                        invalidResult = new InvalidResult<>(rows, detached, filter.display, filter.values, null);
+                    if (!sortingOperation()) view.getProperties().remove(JInvTable.PROPERTY_FILTER);
                     if (current(detached)) emptyProperty.set(true);
                     if (current(detached)) projectCurrentRow(source, null, () -> current(detached));
                     return;
                 }
                 invalidResult = null;
-                view.getProperties().put(JInvTable.PROPERTY_FILTER, display);
+                if (!sortingOperation())
+                    view.getProperties().put(JInvTable.PROPERTY_FILTER, filterApplied ? filter.display : recovery.display());
                 if (!current(detached)) return;
             }
             if (pageEnd != null) eof.set(pageEnd);
-            else if ((kind == Operation.QUERY || filter != null) && jinv && failure == null && suspended) eof.set(false);
+            else if ((kind == Operation.QUERY || filter != null || sort != null) && jinv && failure == null && suspended) eof.set(false);
             if (!current(detached)) return;
             updateEmptyProperty();
             int cursor = source.getCurrentRowNum();
             if (!current(detached)) return;
             view.setItems(rows);
             if (!current(rows)) return;
+            // TableView clears its sort keys on setItems. Restore them while admission is closed.
+            if (sortingOperation()) {
+                var columns = sort == null ? recovery.sort().request().columns() : sort.columns();
+                if (!view.getSortOrder().equals(columns)) view.getSortOrder().setAll(columns);
+                if (!current(rows)) return;
+            }
             boolean valid = cursor >= 0 && cursor < rows.size();
             if (valid) view.getSelectionModel().clearAndSelect(cursor);
             else view.getSelectionModel().clearSelection();
@@ -1940,11 +2032,13 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                 releasingWait = true;
                 cleanup(releaseWait);
             }
+            if (accepted && sort != null && failure == null && eligible() && current(rows) && configurationCurrent() && !sort.columns().isEmpty())
+                cleanup(() -> view.scrollToColumn(sort.columns().getFirst()));
             synchronized (DSFXAdapter.this) {
                 // WAIT listeners can also replace items or transfer table ownership.
-                if ((filter != null || recovery != null) && failure == null
-                        && (!eligible() || !current(rows) || !standardF7()))
-                    failure = new java.util.concurrent.CancellationException("F7 no longer current");
+                if ((filter != null || sort != null || recovery != null) && failure == null
+                        && (!eligible() || !current(rows) || !configurationCurrent()))
+                    failure = new java.util.concurrent.CancellationException("Table operation no longer current");
                 if (!current(invalidResult == null ? rows : invalidResult.placeholder())) cleanup(DSFXAdapter.this::retireAttachment);
                 query = null;
             }
@@ -2121,13 +2215,13 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         if (query != null) throw new IllegalStateException("Exclusive query in progress");
         if (invalidResult != null) {
             // The standard controller refresh must not run a legacy query behind the placeholder.
-            OptIn request = f7;
+            OptIn request = invalidResult.sort() == null ? f7 : sorting;
             if (!parallel || request == null || !Platform.isFxApplicationThread()
                     || (stateListener != null && stateListener != request.form()))
-                throw new IllegalStateException("F7 recovery requires the owning FX form and an asynchronous query");
+                throw new IllegalStateException("Table recovery requires the owning FX form and an asynchronous query");
             Consumer<Throwable> finished = clb == null ? request.completion() : error -> clb.accept(error == null, error);
             if (!startQuery(request.form(), true, readAllRecords, finished))
-                throw new IllegalStateException("F7 recovery refused");
+                throw new IllegalStateException("Table recovery refused");
             return;
         }
         if( getDataSet() == null ) {
@@ -2692,7 +2786,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         if (request != null) {
             if (!Platform.isFxApplicationThread()) throw new IllegalStateException("FX thread required");
             startQuery(request.form(), true, false, request.completion(), Operation.FIND,
-                    new Search(predicate, onSearchResult, startRowIndex), null);
+                    new Search(predicate, onSearchResult, startRowIndex), null, null);
             return;
         }
         check4Valid( );

@@ -104,25 +104,18 @@ public class OrderByManager<T> implements EventHandler<SortEvent<TableView<T>>> 
 
             if ( dsAdapter != null )
             {
-                String orderBy = getOrderByFromTable();
+                TableView<T> table = getTable();
+                if (table == null) return false;
+                String expression = getOrderByFromTable();
+                String orderBy = expression.isEmpty() ? null : expression;
+                if (dsAdapter.handleTableSort(this, orderBy)) return true;
 
-                if( orderBy.length() > 0 )
-                {
-                    getDataSet().setOrderBy( orderBy );
-//                    logger.trace("order by " + orderBy);
-                }
-                else
-                {
-                    getDataSet().setOrderBy( null );
-//                    logger.trace("order by " + null);
-                }
-
+                getDataSet().setOrderBy(orderBy);
                 dsAdapter.executeQuery();
 
                 Platform.runLater(() -> {
-                    getTable().getSortOrder().stream().findFirst().ifPresent(c -> {
-                        getTable().scrollToColumn(c);
-                    });
+                    if (getTable() == table && table.getOnSort() == this)
+                        table.getSortOrder().stream().findFirst().ifPresent(table::scrollToColumn);
                 });
 
                 return true;
