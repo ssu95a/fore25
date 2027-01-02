@@ -53,6 +53,14 @@ public final class PagingSmoke {
     }
 
     final class Adapter extends DSFXAdapter<String> {
+        boolean competingFind;
+        int lookups;
+        @Override public IDataSet<String> getDataSet() {
+            if (competingFind && ++lookups == 2)
+                throw new AssertionError("legacy find captured the busy dataset after check4Valid");
+            return super.getDataSet();
+        }
+
         void submitPage(Runnable job) {
             submissions++;
             if (mode == Mode.REJECT) throw new RejectedExecutionException();
@@ -192,6 +200,13 @@ public final class PagingSmoke {
         check(!adapter.executeJInvQuery(new Form(), false, e -> callbacks++), "competing query");
         if (mode == Mode.PAGE) {
             check(owned && rows.isSuspended(), "paging worker not holding rows");
+            adapter.competingFind = true;
+            try {
+                adapter.findRow(row -> true, found -> callbacks++, 0);
+            } finally {
+                adapter.competingFind = false;
+            }
+            check(adapter.lookups == 0, "busy find accessed dataset");
             adapter.refreshCurrentRowFromDB(); // refresh opt-in deliberately disabled
             check(source.refreshes == 0 && source.sql == 0, "legacy refresh entered busy dataset: " + source.refreshes);
             check(owned && rows.isSuspended() && table.getItems() != rows && form.getState() == StateEnum.WAIT,

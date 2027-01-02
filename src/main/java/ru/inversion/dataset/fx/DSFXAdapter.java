@@ -646,6 +646,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     private void releaseTable() {
         paging = null;
         refresh = null;
+        finder = null;
         if (toolbarMarks != null) {
             toolbarMarks.unbindBidirectional(savePrevMarkedRowsProperty);
             toolbarMarks = null;
@@ -1383,10 +1384,30 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         return true;
     }
 
-    private enum Operation { QUERY, PAGE, REFRESH }
+    private enum Operation { QUERY, PAGE, REFRESH, FIND }
     private record OptIn(IFormStateListener form, Consumer<Throwable> completion) {}
     private OptIn paging;
     private volatile OptIn refresh;
+    private volatile OptIn finder;
+
+    /** Same exclusive attachment as paging. Predicate runs on the worker and must be FX-independent.
+     * Completion receives failures (including cancellation); the public callback reports search results. */
+    synchronized boolean enableExclusiveFind(IFormStateListener form, Consumer<Throwable> completion) {
+        if (!Platform.isFxApplicationThread()) throw new IllegalStateException("FX thread required");
+        if (finder != null || progressTaskExecutor != null || completion == null
+                || !(dataSet instanceof ISQLDataSet) || availableRows(form, true) == null) return false;
+        finder = new OptIn(form, completion);
+        workerAttachmentRevision++;
+        return true;
+    }
+
+    synchronized void cancelExclusiveFind() {
+        if (query != null && query.search != null) query.search.cancelled = true;
+    }
+
+    void submitFind(Runnable job) {
+        ru.inversion.fx.app.ThreadPoolManager.getInstance().fixedExecutor().execute(job);
+    }
 
     /** Same exclusive read-only attachment as paging. An empty cursor or busy form skips the call. */
     synchronized boolean enableExclusiveRefresh(IFormStateListener form, Consumer<Throwable> completion) {
@@ -1444,6 +1465,11 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
     private boolean startQuery(IFormStateListener form, boolean jinv, boolean readAllRecords,
                                Consumer<Throwable> completion, Operation kind) {
+        return startQuery(form, jinv, readAllRecords, completion, kind, null);
+    }
+
+    private boolean startQuery(IFormStateListener form, boolean jinv, boolean readAllRecords,
+                               Consumer<Throwable> completion, Operation kind, Search search) {
         if (!Platform.isFxApplicationThread()) throw new IllegalStateException("FX thread required");
         java.util.Objects.requireNonNull(completion);
         Query operation;
@@ -1456,7 +1482,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                 if (scan == null) return false;
             }
             emptyProperty();
-            operation = new Query(rows, jinv, scan, completion, kind);
+            operation = new Query(rows, jinv, scan, completion, kind, search);
             if (kind == Operation.REFRESH && operation.target == null) return false;
             query = operation;
             workerAttachmentRevision++;
@@ -1480,11 +1506,13 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         final ScanConfig scan;
 
         final Operation kind;
+        final Search search;
         final T target;
         final int savedCursor;
         Boolean pageEnd;
 
-        Query(DataSetObservableList<T> rows, boolean jinv, ScanConfig scan, Consumer<Throwable> completion, Operation kind) {
+        Query(DataSetObservableList<T> rows, boolean jinv, ScanConfig scan, Consumer<Throwable> completion, Operation kind, Search search) {
+            this.search = search;
             this.kind = kind;
             savedCursor = kind == Operation.QUERY ? -1 : source.getCurrentRowNum();
             target = kind == Operation.REFRESH && savedCursor >= 0 && savedCursor < rows.size()
@@ -1543,6 +1571,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             if (kind != Operation.QUERY) {
                 watch();
                 if (kind == Operation.REFRESH) submitRefresh(this::refreshRow);
+                else if (search != null) submitFind(this::rowFinder);
                 else submitPage(this::fetchPage);
             } else if (scan == null) {
                 ru.inversion.fx.app.ThreadPoolManager.getInstance().fixedExecutor()
@@ -1605,7 +1634,8 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         }
 
         boolean eligible() {
-            return query == this && !closing && !invalidated && !modeRevoked && dataSet == source;
+            return query == this && !closing && !invalidated && !modeRevoked && dataSet == source
+                    && (search == null || !search.cancelled);
         }
 
         void requireAdmission() {
@@ -1676,6 +1706,37 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             }
         }
 
+        void rowFinder() {
+            try {
+                requireAdmission();
+                int start = Math.max(0, search.start);
+                while (true) {
+                    int loaded = rows.size();
+                    if (start < loaded && source.findRow(start, row -> {
+                        requireAdmission();
+                        boolean match = search.predicate.test(row);
+                        requireAdmission();
+                        return match;
+                    })) {
+                        search.found = true;
+                        break;
+                    }
+                    requireAdmission();
+                    if (search.atEnd || !source.swappingData()) {
+                        requireAdmission();
+                        pageEnd = true;
+                        break;
+                    }
+                    requireAdmission();
+                    start = Math.max(start, loaded);
+                }
+            } catch (Throwable error) {
+                failure = error;
+            } finally {
+                Platform.runLater(this::finish);
+            }
+        }
+
         void fetchPage() {
             try {
                 requireAdmission();
@@ -1734,6 +1795,9 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                 // WAIT listeners can also replace items or transfer table ownership.
                 if (!current(rows)) cleanup(DSFXAdapter.this::retireAttachment);
                 query = null;
+            }
+            if (accepted && search != null && current(rows) && dataSet == source) {
+                cleanup(() -> search.deliver(failure, view));
             }
             if (accepted) completion.accept(failure);
             else if (failure != null) throw new IllegalStateException("Query admission cleanup failed", failure);
@@ -2437,10 +2501,15 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
      */
     public void findRow( Predicate<T> predicate, Consumer<Boolean> onSearchResult, int startRowIndex )
     {
-        check4Valid( );
-
-        if( progressTaskExecutor != null )
+        if (query != null || progressTaskExecutor != null) return;
+        OptIn request = finder;
+        if (request != null) {
+            if (!Platform.isFxApplicationThread()) throw new IllegalStateException("FX thread required");
+            startQuery(request.form(), true, false, request.completion(), Operation.FIND,
+                    new Search(predicate, onSearchResult, startRowIndex));
             return;
+        }
+        check4Valid( );
 
         IDataSet<T> attachment = getDataSet();
         long revision = workerAttachmentRevision;
@@ -2449,12 +2518,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
             var owner = (Stage)getTable().getScene().getWindow();
             progressTaskExecutor = new ProgressTaskExecutor<>();
-            progressTaskExecutor
-                .allowCancel(true)
-                .stage(owner, bundle.getString("FIND_ROWS"), false)
-                .callback( rowFinder(attachment, revision, owner, predicate, onSearchResult, startRowIndex) )
-                .indicator(false)
-            .execute();
+            executeLegacyFinder(owner, rowFinder(attachment, revision, owner, predicate, onSearchResult, startRowIndex));
 
             progressTaskExecutor.isDone();
         }
@@ -2562,6 +2626,38 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     }
 
     /** */
+    void executeLegacyFinder(Stage owner, ProgressCallback<Void, DSFXAdapter<T>> callback) {
+        progressTaskExecutor.allowCancel(true)
+                .stage(owner, bundle.getString("FIND_ROWS"), false)
+                .callback(callback).indicator(false).execute();
+    }
+
+    private final class Search {
+        final Predicate<T> predicate;
+        final Consumer<Boolean> result;
+        final int start;
+        final boolean atEnd = eof.get();
+        final Window owner = tableView.getScene() == null ? null : tableView.getScene().getWindow();
+        volatile boolean cancelled;
+        boolean found;
+
+        Search(Predicate<T> predicate, Consumer<Boolean> result, int start) {
+            this.predicate = java.util.Objects.requireNonNull(predicate);
+            this.result = result;
+            this.start = start;
+        }
+
+        void deliver(Throwable error, TableView<T> view) {
+            boolean interrupted = error instanceof java.util.concurrent.CancellationException;
+            wasCanceled.set(interrupted);
+            if (error != null && !interrupted) return;
+            if (result != null) result.accept(found);
+            else if (!found && !interrupted && owner != null && owner.isShowing()
+                    && view.getScene() != null && view.getScene().getWindow() == owner)
+                Alerts.info(owner, bundle.getString("RECORD_NOT_FOUND"));
+        }
+    }
+
     private ProgressCallback<Void, DSFXAdapter<T>> rowFinder(IDataSet<T> attachment, long revision, Stage owner,
             Predicate<T> predicate, Consumer<Boolean> onSearchResult, int startRowIndex) {
         return (progress, p) -> {
