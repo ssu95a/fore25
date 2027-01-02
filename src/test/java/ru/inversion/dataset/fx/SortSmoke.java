@@ -20,11 +20,12 @@ import static ru.inversion.dataset.fx.ExclusiveQuerySmoke.*;
 public final class SortSmoke {
     enum Mode { LEGACY, ASC, DESC, DIRECT, RESET, MULTI, BUTTON, BUTTON_DIRECT, LEGACY_FIND, BUSY_PAGE,
         REJECT, CANCEL_BEFORE, CANCEL_AFTER, CLOSE_BEFORE, CLOSE_AFTER, STALE_BEFORE,
-        STALE_AFTER, MODE_BEFORE, MODE_AFTER, FAIL_START, FAIL_CLEAR, FAIL_PARTIAL, BIG }
+        STALE_AFTER, MODE_BEFORE, MODE_AFTER, FAIL_START, FAIL_CLEAR, FAIL_PARTIAL, REFUSE, BUSY_OPT, BIG }
     final Mode mode;
     final JInvSortButton key = new JInvSortButton();
     List<TableColumn<String, ?>> prior;
-    boolean seeded() { return mode == Mode.REJECT || mode == Mode.CANCEL_BEFORE; }
+    boolean paging() { return mode == Mode.BUSY_PAGE || mode == Mode.BUSY_OPT; }
+    boolean seeded() { return paging() || mode == Mode.LEGACY_FIND || mode == Mode.REFUSE || mode == Mode.REJECT || mode == Mode.CANCEL_BEFORE; }
     final Form form = new Form();
     final DataSetObservableList<String> rows = new DataSetObservableList<>();
     final DataSetObservableList<String> replacement = new DataSetObservableList<>();
@@ -95,7 +96,7 @@ public final class SortSmoke {
             owned = true;
             try {
                 Platform.runLater(() -> {
-                    try { manager.sort(); }
+                    try { refusedInputs(); } catch (AssertionError e) { violations++; }
                     finally { release.countDown(); }
                 });
                 await(release);
@@ -145,7 +146,7 @@ public final class SortSmoke {
         }
         @Override public void refreshCurrentRowFromDB(boolean dependent) { competitors++; }
         @Override public boolean swappingData() {
-            if (mode == Mode.BUSY_PAGE) {
+            if (paging()) {
                 owned = true;
                 try { barrier(); } finally { owned = false; }
             } else competitors++;
@@ -219,10 +220,35 @@ public final class SortSmoke {
         } catch (Exception e) { throw new AssertionError(e); }
     }
 
+    void unchanged(String phase) {
+        check(data.orders == 0 && data.queries == 0 && data.sql.isEmpty() && submissions == 0 && legacy == 0
+                && table.getSortOrder().equals(prior) && id.getSortType() == TableColumn.SortType.DESCENDING
+                && key.getSortMode() == JInvSortButton.SortStateEnum.ASC, phase + " " + mode);
+    }
+
+    void refusedInputs() {
+        key.setSortMode(JInvSortButton.SortStateEnum.DESC);
+        manager.buttonHandle(key, true);
+        unchanged("button");
+        id.setSortType(TableColumn.SortType.ASCENDING);
+        unchanged("direction");
+        table.getSortOrder().setAll(List.of(name));
+        unchanged("keys");
+    }
+
     void trigger() {
-        if (mode == Mode.BUSY_PAGE) { page(); return; }
+        if (mode == Mode.REFUSE) {
+            table.setEditable(true);
+            refusedInputs();
+            table.setEditable(false);
+            unchanged("after refusal");
+            check(waits == 0 && callbacks == 0, "started");
+            return;
+        }
+        if (paging()) { page(); return; }
         if (mode == Mode.LEGACY_FIND) {
             adapter.findRow(row -> true, ignored -> {}, 0);
+            unchanged("after find");
             check(data.orders == 0 && legacy == 0 && submissions == 0 && violations == 0, "legacy find bypass");
             return;
         }
@@ -250,7 +276,8 @@ public final class SortSmoke {
 
     void busy() {
         manager.sort();
-        if (mode == Mode.BUSY_PAGE) {
+        if (paging()) {
+            refusedInputs();
             check(data.orders == 0 && legacy == 0 && violations == 0, "legacy sort entered paging");
             return;
         }
@@ -284,7 +311,7 @@ public final class SortSmoke {
 
     void verify(Throwable error) {
         check(callbacks == 1 && waits == 2 && changes == 0 && violations == 0 && data.competitors == 0, "cleanup");
-        if (mode == Mode.BUSY_PAGE) { adapter.close(); return; }
+        if (paging()) { unchanged("after paging"); adapter.close(); return; }
         boolean skipped = before() || mode == Mode.REJECT;
         check(data.orders == (skipped ? 0 : 1) && data.queries == (skipped ? 0 : 1), "calls");
         if (!skipped) check(Objects.equals(data.raw, expected()), "ORDER BY " + data.raw);
@@ -348,7 +375,7 @@ public final class SortSmoke {
         var f = task.get(10, TimeUnit.SECONDS);
         try {
             fx(f::trigger);
-            if (mode == Mode.LEGACY || mode == Mode.LEGACY_FIND || mode == Mode.BIG) {
+            if (mode == Mode.REFUSE || mode == Mode.LEGACY || mode == Mode.LEGACY_FIND || mode == Mode.BIG) {
                 fx(f.adapter::close);
                 return;
             }

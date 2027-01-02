@@ -1424,16 +1424,64 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         return true;
     }
 
+    private boolean updatingHeader;
+
+    // setItems clears sortOrder and restoring keys raises nested SortEvents.
+    private void replaceItems(TableView<T> view, ObservableList<T> items) {
+        updatingHeader = true;
+        try { view.setItems(items); }
+        finally { updatingHeader = false; }
+    }
+
+    private void restoreHeader(List<SortKey<T>> previous, List<SortKey<T>> requested) {
+        var view = tableView;
+        var items = view.getItems();
+        Query owner = query;
+        java.util.function.BooleanSupplier current = () -> tableView == view && query == owner
+                && ownsProjection() && view.getItems() == items && (owner == null ||
+                (items == owner.detached || items == owner.rows) && owner.current(items));
+        if (!current.getAsBoolean()) return;
+        updatingHeader = true;
+        try {
+            var columns = appliedKeys.stream().map(SortKey::column).toList();
+            for (var group : List.of(previous, requested, headerKeys())) {
+                for (var key : group) {
+                    if (key.button() != null && !columns.contains(key.column()))
+                        key.button().setSortMode(JInvSortButton.SortStateEnum.NONE);
+                    if (!current.getAsBoolean()) return;
+                }
+            }
+            for (var key : appliedKeys) {
+                key.column().setSortType(key.direction());
+                if (!current.getAsBoolean()) return;
+                if (key.button() != null) key.button().setSortMode(key.mode());
+                if (!current.getAsBoolean()) return;
+            }
+            if (!view.getSortOrder().equals(columns)) view.getSortOrder().setAll(columns);
+        } finally { updatingHeader = false; }
+    }
+
     /** Called by OrderByManager on FX. Only an idle, non-opted-in table may use legacy sorting. */
     public boolean handleTableSort(OrderByManager<T> sender, String orderBy) {
-        if (query != null || progressTaskExecutor != null || invalidResult != null || installingTable
-                || tableView == null || sender != orderByManager || !ownsProjection()) return true;
+        if (updatingHeader || installingTable || tableView == null || sender != orderByManager || !ownsProjection())
+            return true;
+        if (query != null || progressTaskExecutor != null || invalidResult != null) {
+            restoreHeader(List.of(), List.of());
+            return true;
+        }
         OptIn request = sorting;
         if (request == null) return false;
         if (!Platform.isFxApplicationThread()) throw new IllegalStateException("FX thread required");
-        if (!((JInvTable<?>) tableView).isBigTableMode())
-            startQuery(request.form(), true, false, request.completion(), Operation.SORT, null, null,
-                    new SortRequest<>(orderBy, headerKeys()));
+        var view = tableView;
+        var items = view.getItems();
+        var selection = view.getSelectionModel();
+        var keys = headerKeys();
+        if (((JInvTable<?>) tableView).isBigTableMode()
+                || !startQuery(request.form(), true, false, request.completion(), Operation.SORT, null, null,
+                        new SortRequest<>(orderBy, keys))) {
+            if (request == sorting && tableView == view && view.getItems() == items
+                    && view.getSelectionModel() == selection && ownsProjection()) restoreHeader(List.of(), keys);
+        }
         return true;
     }
 
@@ -1663,6 +1711,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             emptyProperty();
             operation = new Query(rows, jinv, scan, completion, kind, search, filter, sort);
             if (kind == Operation.REFRESH && operation.target == null) return false;
+            if (sorting == null) appliedKeys = headerKeys();
             query = operation;
             workerAttachmentRevision++;
             invalidateProjection();
@@ -1730,7 +1779,9 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             if (!current(recovery == null ? rows : detached) || form.getState() != StateEnum.WAIT)
                 throw new IllegalStateException("Query preparation interrupted");
             if (jinv && !configurationCurrent()) return false;
-            view.setItems(detached);
+            replaceItems(view, detached);
+            if (current(detached) && (kind == Operation.PAGE || sorting != null && !sortingOperation() && scan == null))
+                restoreHeader(List.of(), List.of());
             if (!current(detached)) throw new IllegalStateException("Table detached");
             // Both WAIT and setItems can synchronously switch the FullScan policy.
             return !jinv || (form.getState() == StateEnum.WAIT && configurationCurrent());
@@ -2016,31 +2067,18 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             int cursor = source.getCurrentRowNum();
             if (!current(detached)) return;
             var pending = sortingOperation() ? headerKeys() : List.<SortKey<T>>of();
-            view.setItems(rows);
+            replaceItems(view, rows);
             if (!current(rows)) return;
             if (sortingOperation()) {
                 // A rejected or cancelled submission leaves the previous rows in place.
                 var requested = sort == null ? recovery.sort().request().keys() : sort.keys();
                 var previous = appliedKeys;
                 if (querySucceeded) appliedKeys = requested;
-                var columns = appliedKeys.stream().map(SortKey::column).toList();
-                for (var group : List.of(previous, requested, pending)) {
-                    for (var key : group) {
-                        if (key.button() != null && !columns.contains(key.column()))
-                            key.button().setSortMode(JInvSortButton.SortStateEnum.NONE);
-                        if (!current(rows)) return;
-                    }
-                }
-                for (var key : appliedKeys) {
-                    key.column().setSortType(key.direction());
-                    if (!current(rows)) return;
-                    if (key.button() != null) key.button().setSortMode(key.mode());
-                    if (!current(rows)) return;
-                }
-                // setItems clears the keys. Admission remains closed during nested SortEvents.
-                if (!view.getSortOrder().equals(columns)) view.getSortOrder().setAll(columns);
-                if (!current(rows)) return;
+                restoreHeader(previous, requested);
+            } else if (kind == Operation.PAGE || sorting != null && scan == null) {
+                restoreHeader(List.of(), pending);
             }
+            if (!current(rows)) return;
             boolean valid = cursor >= 0 && cursor < rows.size();
             if (valid) view.getSelectionModel().clearAndSelect(cursor);
             else view.getSelectionModel().clearSelection();
@@ -2834,6 +2872,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         var lifetime = new LegacyFindLifetime();
         try {
             var owner = (Stage)getTable().getScene().getWindow();
+            if (sorting == null) appliedKeys = headerKeys();
             progressTaskExecutor = new ProgressTaskExecutor<>();
             var callback = rowFinder(attachment, revision, owner, predicate, onSearchResult, startRowIndex);
             executeLegacyFinder(owner, (progress, parameter) -> {
