@@ -22,6 +22,11 @@ public final class FindSmoke {
         CLOSE_BEFORE, CLOSE_AFTER, RETIRE_BEFORE, RETIRE_AFTER,
         MODE_BEFORE, MODE_AFTER, STALE_BEFORE, STALE_AFTER }
 
+    enum Contender { PAGE, QUERY, REFRESH }
+    Contender contender;
+    boolean probing;
+    int accesses;
+    Throwable probeFailure;
     final Mode mode;
     final Form form = new Form();
     final DataSetObservableList<String> rows = new DataSetObservableList<>();
@@ -55,6 +60,19 @@ public final class FindSmoke {
             IProgressInfo progress = (IProgressInfo) java.lang.reflect.Proxy.newProxyInstance(
                     getClass().getClassLoader(), new Class<?>[]{IProgressInfo.class},
                     (proxy, method, args) -> method.getReturnType() == boolean.class ? false : null);
+            if (contender != null) {
+                // Model showAndWait without showing a window. Only the FX loop may release the worker.
+                ThreadPoolManager.getInstance().fixedExecutor().execute(() -> {
+                    Throwable failure = null;
+                    try { callback.call(progress, this); }
+                    catch (Throwable error) { failure = error; }
+                    Throwable result = failure;
+                    Platform.runLater(() -> Platform.exitNestedEventLoop(this, result));
+                });
+                Object error = Platform.enterNestedEventLoop(this);
+                if (error != null) throw new AssertionError(error);
+                return;
+            }
             try {
                 ThreadPoolManager.getInstance().fixedExecutor().submit(() -> callback.call(progress, this))
                         .get(10, TimeUnit.SECONDS);
@@ -96,6 +114,7 @@ public final class FindSmoke {
             return false;
         }
         void access() {
+            if (probing && Platform.isFxApplicationThread()) accesses++;
             if (owned && Platform.isFxApplicationThread()) violations++;
         }
         @Override public Class<String> getRowClass() { return String.class; }
@@ -117,7 +136,7 @@ public final class FindSmoke {
             owned = true;
             try {
                 check(rows.isSuspended(), "not suspended");
-                if (calls == 1 && mode != Mode.CANCEL_BETWEEN) barrier();
+                if (calls == 1 && mode != Mode.CANCEL_BETWEEN && contender == null) barrier();
                 return super.swappingData();
             } finally {
                 owned = false;
@@ -245,6 +264,73 @@ public final class FindSmoke {
         }
     }
 
+    void contenderDone(Throwable error) {
+        callbacks++;
+        if (probing) release.countDown();
+        else done.complete(error);
+    }
+
+    void compete() {
+        switch (contender) {
+            case QUERY -> adapter.executeJInvQuery(form, false, this::contenderDone);
+            case REFRESH -> adapter.refreshCurrentRowFromDB();
+            case PAGE -> {
+                try {
+                    firePageDown((javafx.event.EventHandler<?>) PagingSmoke.field(adapter, DSFXAdapter.class, "keyPressFilter"));
+                } catch (Exception e) { throw new AssertionError(e); }
+            }
+        }
+    }
+
+    void holdLegacy() {
+        check(adapter.enableExclusivePaging(form, this::contenderDone), "enable page");
+        check(adapter.enableExclusiveRefresh(form, this::contenderDone), "enable refresh");
+        adapter.findRow(row -> {
+            check(!Platform.isFxApplicationThread(), "legacy worker");
+            Platform.runLater(() -> {
+                probing = true;
+                try {
+                    compete();
+                    if (form.getState() == StateEnum.ACTIVE) release.countDown();
+                } catch (Throwable error) {
+                    probeFailure = error;
+                    release.countDown();
+                }
+            });
+            await(release);
+            return true;
+        }, value -> { if (value) results++; }, 2);
+        probing = false;
+        if (probeFailure != null) throw new AssertionError(probeFailure);
+        int tasks = data.calls + data.sql + data.refreshes;
+        check(accesses == 0 && tasks == 0 && callbacks == 0,
+                contender + " during legacy find: FX accesses=" + accesses + ", worker calls=" + tasks);
+        check(results == 1 && data.getCurrentRowNum() == 2 && table.getItems() == rows
+                && !rows.isSuspended() && form.getState() == StateEnum.ACTIVE, "legacy ownership");
+        compete();
+    }
+
+    static void reverse(Contender contender) throws Exception {
+        var task = new FutureTask<>(() -> {
+            var fixture = new FindSmoke(Mode.LEGACY);
+            fixture.contender = contender;
+            var bar = ((ru.inversion.fx.form.controls.skin.JInvTableViewSkin<?>) fixture.table.getSkin()).getVerticalScrollBar();
+            bar.setValue(bar.getMax());
+            fixture.holdLegacy();
+            return fixture;
+        });
+        Platform.runLater(task);
+        var fixture = task.get(15, TimeUnit.SECONDS);
+        check(fixture.done.get(10, TimeUnit.SECONDS) == null, "free operation failed");
+        fx(() -> {
+            Data source = fixture.data;
+            check(fixture.callbacks == 1 && source.calls + source.sql + source.refreshes == 1
+                    && fixture.table.getItems() == fixture.rows && !fixture.rows.isSuspended(), "free admission");
+            fixture.adapter.close();
+        });
+        System.out.println("PASS LEGACY_FIRST_" + contender);
+    }
+
     static void run(Mode mode) throws Exception {
         var task = new FutureTask<>(() -> new FindSmoke(mode));
         Platform.runLater(task);
@@ -271,6 +357,13 @@ public final class FindSmoke {
             int failures = 0;
             for (Mode mode : Mode.values()) {
                 try { run(mode); }
+                catch (Exception | AssertionError error) {
+                    failures++;
+                    error.printStackTrace();
+                }
+            }
+            for (Contender contender : Contender.values()) {
+                try { reverse(contender); }
                 catch (Exception | AssertionError error) {
                     failures++;
                     error.printStackTrace();

@@ -1446,7 +1446,8 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     }
 
     private DataSetObservableList<T> availableRows(IFormStateListener form, boolean jinv) {
-        if (installingTable || query != null || dataSet == null || tableView == null || !ownsProjection()
+        if (installingTable || query != null || progressTaskExecutor != null
+                || dataSet == null || tableView == null || !ownsProjection()
                 || (jinv ? !supportsJInvQuery() : tableView instanceof JInvTable<?> || !controlList.isEmpty())
                 || isEnableMark() || tableView.isEditable()
                 || tableView.itemsProperty().isBound() || tableView.getSelectionModel() == null
