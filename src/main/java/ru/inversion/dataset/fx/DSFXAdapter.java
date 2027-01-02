@@ -399,7 +399,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         }
 
         private boolean current(IDataSet<T> source) {
-            return query == null && invalidResult == null && source != null && dataSet == source && swappingScrollBinding == this && ownsProjection();
+            return !legacyBulk && query == null && invalidResult == null && source != null && dataSet == source && swappingScrollBinding == this && ownsProjection();
         }
 
         private void selectLastIfCurrent() {
@@ -537,7 +537,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         requireTableOwner();
         selectionListener = (observable, oldValue, newValue) -> {
             int index = newValue.intValue();
-            if( query == null && !insideInSetTableSelection && this.dataSet != null
+            if( !legacyBulk && query == null && !insideInSetTableSelection && this.dataSet != null
                 && index >= 0 && index < this.tableView.getItems().size() )
                 refreshCurrentRow();
         };
@@ -608,6 +608,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             closeRequested = true;
             return;
         }
+        if (legacyBulk) { closeAfterBulk = true; return; }
         if (query != null) {
             query.closing = true;
             return;
@@ -662,8 +663,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             selectionIndex = null;
             selectionListener = null;
         }
-        markAllAction = null;
-        unMarkAllAction = null;
+        marking = null;
         if (keyReleaseHandler != null) {
             tableView.removeEventHandler(KeyEvent.KEY_RELEASED, keyReleaseHandler);
             keyReleaseHandler = null;
@@ -757,101 +757,98 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         }//end if
     }
 
-    private JInvParallelAction markAllAction = null, unMarkAllAction = null;
+    private OptIn marking;
+    private volatile boolean legacyBulk;
+    private volatile boolean closeAfterBulk;
 
-    /**
-     *
-     */
+    /** Isolated read-only table and exclusive JDBC context, as for executeJInvQuery.
+     * Only mark-all opts in. A failed mutation requires an explicit read, never a retry. */
+    synchronized boolean enableExclusiveMarkAll(IFormStateListener form, Consumer<Throwable> completion) {
+        if (!Platform.isFxApplicationThread()) throw new IllegalStateException("FX thread required");
+        if (marking != null || completion == null || invalidResult != null
+                || !markTable() || availableRows(form, true, true) == null
+                || !((XXIDataSet<?>) dataSet).isSupportMark()) return false;
+        marking = new OptIn(form, completion);
+        workerAttachmentRevision++;
+        return true;
+    }
+
+    private boolean markTable() {
+        return dataSet instanceof XXIDataSet<?> && tableView instanceof JInvTable<?> table
+                && isEnableMark() && !table.isBigTableMode();
+    }
+
+    synchronized void cancelExclusiveMarkAll() {
+        if (query != null && query.kind == Operation.MARK) query.markCancelled = true;
+    }
+
+    void submitMark(Runnable job) {
+        ru.inversion.fx.app.ThreadPoolManager.getInstance().fixedExecutor().execute(job);
+    }
+
+    private boolean markBlocked() {
+        return operationBusy() || invalidResult != null || installingTable || retiring || !ownsProjection();
+    }
+
     private void markAll(boolean doMark) {
-        var attachment = dataSet;
-        long revision = workerAttachmentRevision;
-        Window owner = ViewContext.tryGetWindow(tableView);
+        if (markBlocked() || !isEnableMark()) return;
+        OptIn request = marking;
+        if (doMark && request != null) {
+            if (markTable()) startQuery(request.form(), true, false, request.completion(), Operation.MARK);
+            return;
+        }
+        if (!(tableView instanceof JInvTable<?> table) || !(dataSet instanceof XXIDataSet<T> source)
+                || table.isBigTableMode() && source.isEmpty()) return;
+        legacyMark(source, table, doMark);
+    }
 
+    // Legacy still runs asynchronously against the attached list. Reserve before WAIT
+    // and release only after the actual call returns, including when close is requested.
+    private void legacyMark(XXIDataSet<T> source, JInvTable<?> table, boolean doMark) {
+        Window owner = ViewContext.tryGetWindow(table);
+        boolean save = savePrevMarkedRowsProperty.get();
+        long revision;
+        synchronized (this) {
+            if (markBlocked() || dataSet != source) return;
+            legacyBulk = true;
+            revision = ++workerAttachmentRevision;
+        }
+        Runnable release = null;
         try {
+            var controller = table.getController();
+            if (controller != null)
+                release = FormWait.acquire(controller, new ru.inversion.fx.form.action.JInvAction(), null);
+            Runnable endWait = release;
+            ru.inversion.fx.app.ThreadPoolManager.getInstance().executeTask(() -> {
+                Throwable failure = null;
+                try {
+                    if (!closeAfterBulk) {
+                        if (doMark) source.markAllRows(save);
+                        else source.unMarkAllRows(save);
+                    }
+                } catch (Throwable error) { failure = error; }
+                Throwable result = failure;
+                Platform.runLater(() -> finishLegacyMark(source, revision, owner, endWait, result));
+            });
+        } catch (Throwable error) {
+            finishLegacyMark(source, revision, owner, release, error);
+        }
+    }
 
-            if( isEnableMark() ) {
-
-                final XXIDataSet xxiDs = (XXIDataSet) getDataSet();
-
-                JInvTable jt = (JInvTable)getTable();
-                if( jt.isBigTableMode() && xxiDs.isEmpty() )
-                    return;
-//return
-
-                if( doMark ) {
-
-                    if( markAllAction == null ) {
-
-                        TableView<T> table = getTable();
-
-                        if (table instanceof JInvTable) {
-
-                            IFormStateListener fsl = ((JInvTable) table).getController();
-
-                            markAllAction = new JInvParallelAction( new EventHandler<ActionEvent>() {
-                                @Override
-                                public void handle(ActionEvent event) {
-
-                                    try {
-
-                                        xxiDs.markAllRows( savePrevMarkedRowsProperty.get() );
-
-                                        Platform.runLater(() -> {
-                                            var launchOwner = event.getSource() instanceof Window window ? window : null;
-                                            if (isCurrentBulkMarkOwner(attachment, revision, launchOwner)) refresh();
-                                        });
-
-                                    } catch (Throwable ex) {
-                                        Platform.runLater(() -> {
-                                            deliverBulkMarkError(attachment, revision, event.getSource() instanceof Window window ? window : null, ex);
-                                        });
-                                    }
-                                }
-                            }, fsl);
-                        }
-                    }//end if null
-
-                    markAllAction.handle(new ActionEvent(owner, null));
-                } else {
-
-                    if (unMarkAllAction == null) {
-
-                        TableView<T> table = getTable();
-
-                        if (table instanceof JInvTable) {
-
-                            IFormStateListener fsl = ((JInvTable) table).getController();
-
-                            unMarkAllAction = new JInvParallelAction(new EventHandler<ActionEvent>() {
-                                @Override
-                                public void handle(ActionEvent event) {
-
-                                    try {
-
-                                        xxiDs.unMarkAllRows(savePrevMarkedRowsProperty.get());
-
-                                        Platform.runLater(() -> {
-                                            var launchOwner = event.getSource() instanceof Window window ? window : null;
-                                            if (isCurrentBulkMarkOwner(attachment, revision, launchOwner)) refresh();
-                                        });
-
-                                    } catch (Throwable ex) {
-                                        Platform.runLater(() -> {
-                                            deliverBulkMarkError(attachment, revision, event.getSource() instanceof Window window ? window : null, ex);
-                                        });
-                                    }
-                                }
-                            }, fsl);
-                        }
-                    }//end if null
-
-                    unMarkAllAction.handle(new ActionEvent(owner, null));
-
+    private void finishLegacyMark(IDataSet<T> source, long revision, Window owner, Runnable release, Throwable error) {
+        try {
+            if (error == null && !closeAfterBulk && isCurrentBulkMarkOwner(source, revision, owner) && ownsProjection()) refresh();
+        } finally {
+            try {
+                if (release != null) release.run();
+            } finally {
+                synchronized (this) {
+                    legacyBulk = false;
+                    if (closeAfterBulk || !ownsProjection()) retireAttachment();
                 }
             }
-        } catch (Throwable th) {
-            deliverBulkMarkError(attachment, revision, owner, th);
         }
+        if (error != null) deliverBulkMarkError(source, revision, owner, error);
     }
 
     private void deliverBulkMarkError(IDataSet<T> attachment, long revision, Window owner, Throwable error) {
@@ -877,6 +874,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
     /** */
     private void markRow( int rowNum, boolean doMark ) {
+        if (markBlocked()) return;
 
         if( isEnableMark() && isXXI() )
         {
@@ -903,6 +901,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
      * Инвертирует пометку на текущей строчке.
      */
     public void revertMarkCurrentRow() {
+        if (markBlocked()) return;
 
         try {
 
@@ -922,6 +921,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
     /** Вызывает пометку текущей строки через общий реестр операций представлений. */
     public void invokeMarkCurrentRow() {
+        if (markBlocked()) return;
         TableView<T> view = tableView;
         if (view == null) {
             revertMarkCurrentRow();
@@ -951,9 +951,14 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     }
 
     /** */
+    private boolean marksUnavailable() {
+        Query active = query;
+        return legacyBulk || (active != null && active.markingOperation()) || invalidResult != null;
+    }
+
     public boolean hasMarkedRows( ) {
 
-        if( isEnableMark() ) {
+        if (!marksUnavailable() && isEnableMark()) {
             XXIDataSet xxiDs = (XXIDataSet) getDataSet();
             return xxiDs.hasMarkedRows();
         }
@@ -963,7 +968,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
     /** */
     public long computeNumberMarkedRows() {
-        if( isEnableMark() ) {
+        if (!marksUnavailable() && isEnableMark()) {
             XXIDataSet xxiDs = (XXIDataSet) getDataSet();
             return xxiDs.computeNumberMarkedRows();
         }
@@ -973,7 +978,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     /** */
     public Long getMarkerID() {
 
-        if( isEnableMark() ) {
+        if (!marksUnavailable() && isEnableMark()) {
             XXIDataSet xxiDs = (XXIDataSet) getDataSet();
             return xxiDs.getMarkerID();
         }
@@ -984,7 +989,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     /** */
     public MarkModeEnum getMarkMode() {
 
-        if (isEnableMark()) {
+        if (!marksUnavailable() && isEnableMark()) {
             XXIDataSet xxiDs = (XXIDataSet) getDataSet();
             return xxiDs.getMarkMode();
         }
@@ -994,6 +999,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
 
     /** */
     public void clearMark() {
+        if (markBlocked()) return;
         try {
             if (isEnableMark()) {
                 XXIDataSet xxiDs = (XXIDataSet) getDataSet();
@@ -1213,7 +1219,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     }
 
     public void refreshCurrentRowFromDB() {
-        if (invalidResult != null || query != null) return;
+        if (invalidResult != null || legacyBulk || query != null) return;
         OptIn request = refresh;
         if (request != null) {
             startQuery(request.form(), true, false, request.completion(), Operation.REFRESH);
@@ -1376,9 +1382,9 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         return records == null || sorted == null ? null : new ScanConfig(name, records, sorted, controller, owner);
     }
 
-    private boolean supportsJInvQuery() {
+    private boolean supportsJInvQuery(boolean marks) {
         if (!(tableView instanceof JInvTable<?> table)
-                || !table.isReadOnly() || table.isEditable() || isEnableMark()) return false;
+                || !table.isReadOnly() || table.isEditable() || isEnableMark() != marks) return false;
         for (var binding : controlList) {
             Object component = binding.getComponent();
             if (component instanceof Label) continue;
@@ -1389,7 +1395,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         return true;
     }
 
-    private enum Operation { QUERY, PAGE, REFRESH, FIND, FILTER, SORT }
+    private enum Operation { MARK, QUERY, PAGE, REFRESH, FIND, FILTER, SORT }
     private record OptIn(IFormStateListener form, Consumer<Throwable> completion) {}
     private OptIn paging;
     private volatile OptIn refresh;
@@ -1465,7 +1471,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     public boolean handleTableSort(OrderByManager<T> sender, String orderBy) {
         if (updatingHeader || installingTable || tableView == null || sender != orderByManager || !ownsProjection())
             return true;
-        if (query != null || progressTaskExecutor != null || invalidResult != null) {
+        if (operationBusy() || invalidResult != null) {
             restoreHeader(List.of(), List.of());
             return true;
         }
@@ -1507,21 +1513,33 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         }
 
         void restore(ISQLDataSet<?> source) {
+            restoreFilters(source, temporary, other);
+            source.setOrderBy(request.expression());
+        }
+
+        static void restoreFilters(ISQLDataSet<?> source, List<String> temporary, List<String> other) {
             if (!other.equals(filters(source, false)))
-                throw new IllegalStateException("Non-F7 predicates changed during sort");
+                throw new IllegalStateException("Non-F7 predicates changed during query");
             if (!temporary.equals(filters(source, true))) {
                 source.clearFilter(false);
                 for (String predicate : temporary) source.setFilter(predicate, false, true);
                 if (!temporary.equals(filters(source, true)))
                     throw new IllegalStateException("Cannot restore F7 predicates");
             }
-            source.setOrderBy(request.expression());
         }
     }
 
     // Keep ownership, but expose only an empty projection until an explicit query succeeds.
+    private record MarkState(String order, List<String> temporary, List<String> other) {
+        void restore(XXIDataSet<?> source) {
+            if (!java.util.Objects.equals(order, source.getOrderBy()))
+                throw new IllegalStateException("Order changed during mark-all");
+            SortState.restoreFilters(source, temporary, other);
+        }
+    }
+
     private record InvalidResult<E>(DataSetObservableList<E> rows, ObservableList<E> placeholder,
-                                    List<F7FilterItem> display, List<FilterValue> values, SortState<E> sort) {}
+                                    List<F7FilterItem> display, List<FilterValue> values, SortState<E> sort, MarkState mark) {}
     private volatile InvalidResult<T> invalidResult;
 
     synchronized boolean enableExclusiveF7(IFormStateListener form, Consumer<Throwable> completion) {
@@ -1572,7 +1590,8 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         }
     }
 
-    public boolean isF7Busy() { return query != null || progressTaskExecutor != null; }
+    private boolean operationBusy() { return legacyBulk || query != null || progressTaskExecutor != null; }
+    public boolean isF7Busy() { return operationBusy(); }
 
     private record FilterRequest(List<FilterValue> values, AtomicBoolean cancelled,
                                  List<F7FilterItem> display) {
@@ -1668,10 +1687,14 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     }
 
     private DataSetObservableList<T> availableRows(IFormStateListener form, boolean jinv) {
-        if (installingTable || query != null || progressTaskExecutor != null
+        return availableRows(form, jinv, false);
+    }
+
+    private DataSetObservableList<T> availableRows(IFormStateListener form, boolean jinv, boolean marks) {
+        if (installingTable || operationBusy()
                 || dataSet == null || tableView == null || !ownsProjection()
-                || (jinv ? !supportsJInvQuery() : tableView instanceof JInvTable<?> || !controlList.isEmpty())
-                || isEnableMark() || tableView.isEditable()
+                || (jinv ? !supportsJInvQuery(marks) : tableView instanceof JInvTable<?> || !controlList.isEmpty())
+                || isEnableMark() != marks || tableView.isEditable()
                 || tableView.itemsProperty().isBound() || tableView.getSelectionModel() == null
                 || tableView.getSelectionModel().selectedIndexProperty() != selectionIndex
                 || form == null || form.getFormWait() == null || form.getState() != StateEnum.ACTIVE
@@ -1699,10 +1722,12 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         Query operation;
         synchronized (this) {
             if (invalidResult != null && (!jinv || kind != Operation.QUERY && kind != Operation.FILTER)) return false;
-            DataSetObservableList<T> rows = availableRows(form, jinv);
+            boolean marks = kind == Operation.MARK || invalidResult != null && invalidResult.mark() != null;
+            if (marks && (marking == null || marking.form() != form || !markTable() || kind != Operation.MARK && kind != Operation.QUERY)) return false;
+            DataSetObservableList<T> rows = availableRows(form, jinv, marks);
             boolean sortingRequest = sort != null || (invalidResult != null && invalidResult.sort() != null);
-            if (rows == null || (sortingRequest && (filter != null || ((JInvTable<?>) tableView).isBigTableMode()))
-                    || (!sortingRequest && (filter != null || invalidResult != null) && !standardF7())) return false;
+            if (rows == null || (marks && !((XXIDataSet<?>) dataSet).isSupportMark()) || (sortingRequest && (filter != null || ((JInvTable<?>) tableView).isBigTableMode()))
+                    || (!marks && !sortingRequest && (filter != null || invalidResult != null) && !standardF7())) return false;
             ScanConfig scan = null;
             if (jinv && ((JInvTable<?>) tableView).isBigTableMode()) {
                 scan = scanConfig((JInvTable<?>) tableView);
@@ -1739,6 +1764,10 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         final FilterRequest filter;
         final SortRequest<T> sort;
         SortState<T> sorted;
+        final boolean saveMarks;
+        volatile boolean markCancelled;
+        MarkState attemptedMark;
+        boolean markingOperation() { return kind == Operation.MARK || recovery != null && recovery.mark() != null; }
         boolean sortingOperation() { return sort != null || recovery != null && recovery.sort() != null; }
         final T target;
         final int savedCursor;
@@ -1749,6 +1778,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             this.search = search;
             this.filter = filter;
             this.kind = kind;
+            saveMarks = kind == Operation.MARK && savePrevMarkedRowsProperty.get();
             savedCursor = kind == Operation.QUERY ? -1 : source.getCurrentRowNum();
             target = kind == Operation.REFRESH && savedCursor >= 0 && savedCursor < rows.size()
                     ? rows.get(savedCursor) : null;
@@ -1807,7 +1837,8 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             suspended = true;
             if (kind != Operation.QUERY) {
                 watch();
-                if (kind == Operation.REFRESH) submitRefresh(this::refreshRow);
+                if (kind == Operation.MARK) submitMark(this::markRows);
+                else if (kind == Operation.REFRESH) submitRefresh(this::refreshRow);
                 else if (sort != null) submitSort(this::sortRows);
                 else if (filter != null) submitFilter(this::applyFilter);
                 else if (search != null) submitFind(this::rowFinder);
@@ -1825,7 +1856,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         }
 
         boolean configurationCurrent() {
-            return supportsJInvQuery() && scanConfigurationCurrent() && (sortingOperation() || (filter == null && recovery == null) || standardF7());
+            return supportsJInvQuery(markingOperation()) && scanConfigurationCurrent() && (markingOperation() || sortingOperation() || (filter == null && recovery == null) || standardF7());
         }
 
         boolean scanConfigurationCurrent() {
@@ -1845,7 +1876,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         final javafx.beans.InvalidationListener invalidate = ignored -> invalidated = true;
         final javafx.collections.MapChangeListener<Object, Object> ownership = change -> {
             Object key = change.getKey();
-            if ((isFilter() || recovering() || sortingOperation()) && JInvTable.PROPERTY_BIG_TABLE.equals(key)) {
+            if ((markingOperation() || isFilter() || recovering() || sortingOperation()) && JInvTable.PROPERTY_BIG_TABLE.equals(key)) {
                 modeRevoked = true;
                 return;
             }
@@ -1864,6 +1895,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             if (kind != Operation.QUERY || recovery != null) {
                 ((JInvTable<?>) view).readOnlyProperty().addListener(revokeMode);
                 view.editableProperty().addListener(revokeMode);
+                if (markingOperation()) enableMarkProperty.addListener(revokeMode);
             }
             view.itemsProperty().addListener(invalidate);
             view.selectionModelProperty().addListener(invalidate);
@@ -1876,6 +1908,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             if (kind != Operation.QUERY || recovery != null) {
                 ((JInvTable<?>) view).readOnlyProperty().removeListener(revokeMode);
                 view.editableProperty().removeListener(revokeMode);
+                if (markingOperation()) enableMarkProperty.removeListener(revokeMode);
             }
             view.itemsProperty().removeListener(invalidate);
             view.selectionModelProperty().removeListener(invalidate);
@@ -1883,7 +1916,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
         }
 
         boolean eligible() {
-            return query == this && !closing && !invalidated && !modeRevoked && dataSet == source
+            return query == this && !closing && !invalidated && !modeRevoked && !markCancelled && dataSet == source
                     && (sort == null || !sort.cancelled.get())
                     && (search == null || !search.cancelled) && (filter == null || !filter.cancelled.get());
         }
@@ -1936,10 +1969,28 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                 if (scan != null || recovery != null) requireAdmission();
                 // SQLDataSet removes pending predicates when reader startup fails.
                 // Rebuild the temporary filter from the SQL snapshot, not the dialog display.
-                if (sortingOperation()) recovery.sort().restore((ISQLDataSet<?>) source);
+                if (markingOperation()) recovery.mark().restore((XXIDataSet<?>) source);
+                else if (sortingOperation()) recovery.sort().restore((ISQLDataSet<?>) source);
                 else if (recovery != null) applyFilterValues((ISQLDataSet<?>) source, recovery.values());
                 if (reset) ((XXIDataSet<?>) source).setOrderBy(null);
                 source.executeQuery(readAllRecords);
+                querySucceeded = true;
+            } catch (Throwable error) {
+                failure = error;
+            } finally {
+                Platform.runLater(this::finish);
+            }
+        }
+
+        void markRows() {
+            try {
+                requireAdmission();
+                var xxi = (XXIDataSet<?>) source;
+                var state = new MarkState(xxi.getOrderBy(), SortState.filters(xxi, true), SortState.filters(xxi, false));
+                requireAdmission();
+                attemptedMark = state;
+                // Includes the query and MARK_ALL event. Never replay a possibly committed mutation.
+                xxi.markAllRows(saveMarks);
                 querySucceeded = true;
             } catch (Throwable error) {
                 failure = error;
@@ -2045,23 +2096,25 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
             });
             if (suspended) rows.resume();
             if (!current(detached) || invalidated || (scan != null && !(kind == Operation.QUERY ? configurationCurrent() : scanConfigurationCurrent()))) return;
-            if (filterApplied || recovery != null || sorted != null) {
+            if (attemptedMark != null && !eligible()) querySucceeded = false;
+            if (attemptedMark != null || filterApplied || recovery != null || sorted != null) {
                 if (!querySucceeded) {
-                    if (sorted != null) invalidResult = new InvalidResult<>(rows, detached, null, null, sorted);
+                    if (attemptedMark != null) invalidResult = new InvalidResult<>(rows, detached, null, null, null, attemptedMark);
+                    else if (sorted != null) invalidResult = new InvalidResult<>(rows, detached, null, null, sorted, null);
                     else if (filterApplied)
-                        invalidResult = new InvalidResult<>(rows, detached, filter.display, filter.values, null);
-                    if (!sortingOperation()) view.getProperties().remove(JInvTable.PROPERTY_FILTER);
+                        invalidResult = new InvalidResult<>(rows, detached, filter.display, filter.values, null, null);
+                    if (!markingOperation() && !sortingOperation()) view.getProperties().remove(JInvTable.PROPERTY_FILTER);
                     if (current(detached)) emptyProperty.set(true);
                     if (current(detached)) projectCurrentRow(source, null, () -> current(detached));
                     return;
                 }
                 invalidResult = null;
-                if (!sortingOperation())
+                if (!markingOperation() && !sortingOperation())
                     view.getProperties().put(JInvTable.PROPERTY_FILTER, filterApplied ? filter.display : recovery.display());
                 if (!current(detached)) return;
             }
             if (pageEnd != null) eof.set(pageEnd);
-            else if ((kind == Operation.QUERY || filter != null || sort != null) && jinv && failure == null && suspended) eof.set(false);
+            else if ((markingOperation() || kind == Operation.QUERY || filter != null || sort != null) && jinv && failure == null && suspended) eof.set(false);
             if (!current(detached)) return;
             updateEmptyProperty();
             int cursor = source.getCurrentRowNum();
@@ -2075,13 +2128,14 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                 var previous = appliedKeys;
                 if (querySucceeded) appliedKeys = requested;
                 restoreHeader(previous, requested);
-            } else if (kind == Operation.PAGE || sorting != null && scan == null) {
+            } else if (markingOperation() || kind == Operation.PAGE || sorting != null && scan == null) {
                 restoreHeader(List.of(), pending);
             }
             if (!current(rows)) return;
             boolean valid = cursor >= 0 && cursor < rows.size();
             if (valid) view.getSelectionModel().clearAndSelect(cursor);
             else view.getSelectionModel().clearSelection();
+            if (markingOperation() && current(rows)) view.refresh();
             if (jinv && current(rows))
                 projectCurrentRow(source, valid ? rows.get(cursor) : null, () -> query == this && current(rows));
         }
@@ -2111,7 +2165,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
                 cleanup(() -> view.scrollToColumn(sort.keys().getFirst().column()));
             synchronized (DSFXAdapter.this) {
                 // WAIT listeners can also replace items or transfer table ownership.
-                if ((filter != null || sort != null || recovery != null) && failure == null
+                if ((markingOperation() || filter != null || sort != null || recovery != null) && failure == null
                         && (!eligible() || !current(rows) || !configurationCurrent()))
                     failure = new java.util.concurrent.CancellationException("Table operation no longer current");
                 if (!current(invalidResult == null ? rows : invalidResult.placeholder())) cleanup(DSFXAdapter.this::retireAttachment);
@@ -2287,10 +2341,10 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
     /** */
     public void executeQuery(BiConsumer< Boolean, Throwable> clb, IFormStateListener stateListener, boolean parallel, boolean readAllRecords ) {
 
-        if (query != null) throw new IllegalStateException("Exclusive query in progress");
+        if (legacyBulk || query != null) throw new IllegalStateException("Exclusive query in progress");
         if (invalidResult != null) {
             // The standard controller refresh must not run a legacy query behind the placeholder.
-            OptIn request = invalidResult.sort() == null ? f7 : sorting;
+            OptIn request = invalidResult.mark() != null ? marking : invalidResult.sort() == null ? f7 : sorting;
             if (!parallel || request == null || !Platform.isFxApplicationThread()
                     || (stateListener != null && stateListener != request.form()))
                 throw new IllegalStateException("Table recovery requires the owning FX form and an asynchronous query");
@@ -2856,7 +2910,7 @@ public class DSFXAdapter<T> extends DSControlAdapter<T> implements IDataSetListe
      */
     public void findRow( Predicate<T> predicate, Consumer<Boolean> onSearchResult, int startRowIndex )
     {
-        if (invalidResult != null || query != null || progressTaskExecutor != null) return;
+        if (invalidResult != null || operationBusy()) return;
         OptIn request = finder;
         if (request != null) {
             if (!Platform.isFxApplicationThread()) throw new IllegalStateException("FX thread required");

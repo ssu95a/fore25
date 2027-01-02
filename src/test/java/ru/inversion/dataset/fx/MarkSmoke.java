@@ -1,0 +1,363 @@
+package ru.inversion.dataset.fx;
+
+import java.util.*;
+import java.util.concurrent.*;
+import javafx.application.Platform;
+import javafx.scene.Scene;
+import javafx.scene.control.*;
+import javafx.stage.Stage;
+import ru.inversion.dataset.*;
+import ru.inversion.dataset.impl.*;
+import ru.inversion.fx.app.ThreadPoolManager;
+import ru.inversion.fx.form.*;
+import ru.inversion.fx.form.controls.*;
+import ru.inversion.fx.form.controls.progress.*;
+import static ru.inversion.dataset.fx.ExclusiveQuerySmoke.*;
+
+import ru.inversion.dataset.mark.IMarkable;
+import ru.inversion.fx.app.BaseApp;
+import ru.inversion.fx.app.service.ViewPrefAppService;
+import javafx.scene.layout.HBox;
+
+public final class MarkSmoke {
+    private static final class App extends BaseApp {
+        public Stage getPrimaryStage() { return null; }
+        static void install() { g_app = new App(); }
+        @Override public String getAppID() { return "ForeMarkSmoke"; }
+
+        @Override
+        public ViewPrefAppService getViewPrefService() {
+            return new ViewPrefAppService() {
+                @Override
+                public void refreshTableColumn(TableColumnBase<?,?> column) {}
+                @Override public Boolean isMarkLeft() { return true; }
+            };
+        }
+    }
+
+    private static final class Row implements IMarkable {
+        boolean marked;
+        @Override public boolean isMark() { return marked; }
+        @Override public void setMark(boolean marked) { this.marked = marked; }
+        @Override public Object getMarkID1() { return 1; }
+    }
+
+
+    enum Mode { LEGACY, UNMARK, PARTIAL, KEEP, REPLACE, REJECT, CANCEL_BEFORE, CANCEL_AFTER, CLOSE, STALE, FAILURE, BIG, FIND }
+    int submissions, writes, changes;
+    final DataSetObservableList<Row> replacement = new DataSetObservableList<>();
+    final DataSetException failed = new DataSetException("offline reader failure");
+    final Mode mode;
+    final Form form = new Form();
+    final DataSetObservableList<Row> rows = new DataSetObservableList<>();
+    final JInvTable<Row> table = new JInvTable<>();
+    final CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1),
+            retired = new CountDownLatch(1), returned = new CountDownLatch(1);
+    final BlockingQueue<Optional<Throwable>> results = new LinkedBlockingQueue<>();
+    final Data data = new Data();
+    final Adapter adapter = new Adapter();
+    final ButtonBase button;
+    final Label label = new Label();
+    final javafx.beans.property.BooleanProperty flag;
+    volatile boolean owned;
+    int mutations, reads, events, competing, violations, callbacks, waits, releases;
+    boolean received;
+    int unmarks;
+
+    class Adapter extends DSFXAdapter<Row> {
+        @Override void submitMark(Runnable job) {
+            submissions++;
+            if (mode == Mode.KEEP || mode == Mode.REPLACE) flag.set(!flag.get());
+            if (mode == Mode.REJECT) throw new RejectedExecutionException();
+            super.submitMark(() -> {
+                if (mode == Mode.CANCEL_BEFORE) { entered.countDown(); await(release); }
+                job.run();
+            });
+        }
+        @Override void executeLegacyFinder(Stage owner, ProgressCallback<Void, DSFXAdapter<Row>> callback) {
+            var progress = (IProgressInfo) java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
+                    new Class<?>[]{IProgressInfo.class}, (p,m,a) -> m.getReturnType() == boolean.class ? false : null);
+            ThreadPoolManager.getInstance().fixedExecutor().execute(() -> {
+                try { callback.call(progress, this); }
+                catch (Exception e) { violations++; }
+                finally { Platform.runLater(() -> Platform.exitNestedEventLoop(this, null)); }
+            });
+            Platform.enterNestedEventLoop(this);
+        }
+    }
+
+    class Data extends XXIDataSet<Row> {
+        @Override public boolean findRow(int i, java.util.function.Predicate<Row> predicate) {
+            if (mode != Mode.FIND) { competing++; return true; }
+            owned = true;
+            try {
+                Platform.runLater(() -> {
+                    try { button.fire(); adapter.unMarkAll(); adapter.markRow(0); }
+                    finally { release.countDown(); }
+                });
+                await(release);
+                return true;
+            } finally { owned = false; }
+        }
+        void access() { if (owned && Platform.isFxApplicationThread()) violations++; }
+        @Override public Class<Row> getRowClass() { return Row.class; }
+        @Override protected List<Row> rows() { access(); return MarkSmoke.this.rows; }
+        @Override public List<Row> getRows() { return rows(); }
+        @Override public int getCurrentRowNum() { access(); return super.getCurrentRowNum(); }
+        @Override public boolean hasMarkedRows() { access(); return true; }
+        @Override public long computeNumberMarkedRows() { access(); return 2; }
+        @Override public boolean isSupportMark() { return true; }
+        @Override public void clear() { super.clear(); rows().clear(); }
+        @Override public int getTotalRowCount() { return 2; }
+        @Override public void refreshCurrentRowFromDB(boolean dependent) { competing++; }
+        @Override public void markRow(int index) { competing++; }
+        @Override public void unMarkRow(int index) { competing++; }
+        @Override public void unMarkAllRows(boolean save) {
+            if (mode != Mode.UNMARK) { competing++; return; }
+            unmarks++;
+            owned = true;
+            try { entered.countDown(); await(release); }
+            finally { owned = false; returned.countDown(); }
+        }
+        @Override public void markCurrentRow() { competing++; }
+        @Override public void unMarkCurrentRow() { competing++; }
+        @Override protected ru.inversion.tc.TaskContext getTaskContextForUse() { return null; }
+        // Null marker ID makes the static DAO return before JDBC. The real markAllRows
+        // still invalidates its reader, dispatches executeQuery(false) and fires MARK_ALL.
+        @Override public Long getOrCreateMarkerID() { return null; }
+        @Override protected String prepareCompletedSql(ISQLDataSet.PrepareSQLModeEnum prepare) {
+            return "select ID from OFFLINE";
+        }
+        @Override public void markAllRows(boolean save) throws DataSetException {
+            mutations++;
+            received = save;
+            owned = true;
+            try {
+                needReCreateReader.setValue(false);
+                super.markAllRows(save);
+            } finally { owned = false; returned.countDown(); }
+        }
+        @Override protected void fireMarkDataSetEvent(DataSetMarkEvent.MarkActionEnum event) {
+            if (event == DataSetMarkEvent.MarkActionEnum.MARK_ALL) events++;
+            super.fireMarkDataSetEvent(event);
+        }
+        @Override public void executeQuery(boolean all) throws DataSetException {
+            reads++;
+            check("ID DESC".equals(getOrderBy()) && predicates().values().stream()
+                    .anyMatch(item -> item.getFilterStr().contains("ID > 0")), "filter/order");
+            check(!Platform.isFxApplicationThread() && !all && !Thread.holdsLock(adapter), "worker");
+            if (reads == 1) check(needReCreateReader.getValue(), "recreate");
+            dataReader = new ISQLDataReader<>() {
+                public void executeQuery(IParameters p) throws DataSetException {
+                    if (mode == Mode.FAILURE && reads == 1) {
+                        entered.countDown();
+                        await(release);
+                        throw failed;
+                    }
+                }
+                public boolean isEOF() { return false; }
+                public void close() {}
+                public List<Row> getNextPage(int size) {
+                    if (reads == 1) { entered.countDown(); await(release); }
+                    if (mode == Mode.PARTIAL && reads == 1) {
+                        rows.add(new Row());
+                        throw new IllegalStateException("partial page");
+                    }
+                    Row first = new Row(), second = new Row();
+                    first.setMark(true);
+                    second.setMark(true);
+                    return List.of(first, second);
+                }
+            };
+            needReCreateReader.setValue(false);
+            super.executeQuery(false);
+        }
+    }
+
+    MarkSmoke(Mode mode) throws Exception {
+        this.mode = mode;
+        rows.addAll(List.of(new Row(), new Row()));
+        data.setCurrentRowNum(1);
+        data.setFilter("ID > 0", false, false);
+        data.setOrderBy("ID DESC");
+        if (mode == Mode.FIND) new Scene(table);
+        table.setReadOnly(true);
+        table.setEditable(false);
+        table.getColumns().add(new TableColumn<>("ID"));
+        adapter.bindTable(data, table, true);
+        table.getSelectionModel().clearAndSelect(1);
+        adapter.bindControl(label, null, row -> row.isMark() ? "marked" : "old", 0);
+        button = (ButtonBase)((HBox)table.getMarkColumn().getGraphic()).getChildren().getFirst();
+        var field = DSFXAdapter.class.getDeclaredField("savePrevMarkedRowsProperty");
+        field.setAccessible(true);
+        flag = (javafx.beans.property.BooleanProperty) field.get(adapter);
+        flag.set(mode != Mode.REPLACE);
+        if (mode != Mode.LEGACY) {
+            check(adapter.enableExclusiveMarkAll(form, error -> {
+                if (owned || rows.isSuspended() || !Platform.isFxApplicationThread()
+                        || form.getState() != StateEnum.ACTIVE) violations++;
+                callbacks++;
+                results.add(Optional.ofNullable(error));
+            }), "admission");
+            rows.addListener((javafx.beans.InvalidationListener) obs -> changes++);
+            label.textProperty().addListener(obs -> writes++);
+        }
+        form.state.addListener((o,b,c) -> waits++);
+        table.getProperties().addListener((javafx.collections.MapChangeListener<Object,Object>) c -> {
+            if (c.getValueRemoved() == adapter) {
+                if (owned || rows.isSuspended()) violations++;
+                releases++;
+                retired.countDown();
+            }
+        });
+    }
+
+    void legacy() throws Exception {
+        fx(button::fire);
+        try {
+            await(entered);
+            fx(() -> {
+                adapter.refreshCurrentRowFromDB();
+                adapter.markRow(0);
+                adapter.close();
+                adapter.close();
+                check(releases == 0 && competing == 0, "legacy worker lost ownership: releases=" + releases + " competitors=" + competing);
+            });
+        } finally { release.countDown(); }
+        await(returned);
+        await(retired);
+        check(mutations == 1 && reads == 1 && events == 1 && releases == 1 && violations == 0, "legacy cleanup");
+    }
+
+    void verifyProjection() {
+        int cursor = data.getCurrentRowNum();
+        check(table.getItems() == rows && rows.size() == 2 && cursor == 0
+                && table.getSelectionModel().getSelectedIndex() == cursor && "marked".equals(label.getText()),
+                "projection " + cursor + " " + label.getText());
+        for (Row row : rows) check(row.isMark() && Boolean.TRUE.equals(table.getMarkColumn()
+                .getCellObservableValue(row).getValue()), "indicator");
+    }
+
+    Throwable result() throws Exception {
+        return results.poll(10, TimeUnit.SECONDS).orElse(null);
+    }
+
+    void exclusive() throws Exception {
+        if (mode == Mode.UNMARK) {
+            fx(() -> {
+                adapter.markRow(0);
+                check(competing == 1, "idle single mark");
+                ((ButtonBase)((HBox)table.getMarkColumn().getGraphic()).getChildren().get(1)).fire();
+            });
+            try {
+                await(entered);
+                fx(() -> {
+                    button.fire();
+                    adapter.unMarkRow(0);
+                    adapter.close();
+                    check(releases == 0 && submissions == 0 && competing == 1, "unmark ownership");
+                });
+            } finally { release.countDown(); }
+            await(returned);
+            await(retired);
+            check(unmarks == 1 && callbacks == 0 && mutations == 0 && reads == 0 && violations == 0, "legacy unmark");
+            return;
+        }
+        if (mode == Mode.FIND || mode == Mode.BIG) {
+            fx(() -> {
+                if (mode == Mode.FIND) adapter.findRow(row -> true, ignored -> {}, 0);
+                else { table.setBigTableMode(true); button.fire(); }
+                check(mutations == 0 && competing == 0 && submissions == 0 && callbacks == 0
+                        && waits == 0 && violations == 0, "denied");
+                adapter.close();
+            });
+            return;
+        }
+        try {
+            fx(button::fire);
+            if (mode != Mode.REJECT) {
+                await(entered);
+                fx(() -> {
+                    check(table.getItems() != rows && rows.isSuspended() && form.getState() == StateEnum.WAIT,
+                            "detached");
+                    flag.set(!flag.get());
+                    try {
+                        adapter.executeQuery();
+                        throw new AssertionError("parallel legacy query");
+                    } catch (IllegalStateException expected) { /* held by marking */ }
+                    adapter.markAll();
+                    adapter.unMarkAll();
+                    adapter.markRow(0);
+                    adapter.unMarkRow(0);
+                    adapter.revertMarkCurrentRow();
+                    check(!adapter.hasMarkedRows() && adapter.computeNumberMarkedRows() == -1L, "mark access");
+                    adapter.refreshCurrentRowFromDB();
+                    adapter.findRow(row -> true);
+                    check(!adapter.executeJInvQuery(form, false, e -> violations++), "query");
+                    if (mode == Mode.CANCEL_BEFORE || mode == Mode.CANCEL_AFTER) adapter.cancelExclusiveMarkAll();
+                    if (mode == Mode.CLOSE) { adapter.close(); adapter.close(); }
+                    if (mode == Mode.STALE) table.setItems(replacement);
+                    check(submissions == 1 && callbacks == 0 && releases == 0 && writes == 0
+                            && competing == 0 && rows.isSuspended(), "premature return");
+                });
+            }
+        } finally { release.countDown(); }
+        Throwable error = result();
+        boolean broken = mode == Mode.FAILURE || mode == Mode.PARTIAL;
+        boolean recovery = broken || mode == Mode.CANCEL_AFTER;
+        fx(() -> {
+            boolean skipped = mode == Mode.REJECT || mode == Mode.CANCEL_BEFORE;
+            check(submissions == 1 && callbacks == 1 && waits == 2 && changes == 0 && violations == 0, "cleanup");
+            check(mutations == (skipped ? 0 : 1) && reads == mutations
+                    && events == (broken ? 0 : mutations), "worker counts");
+            if (!skipped) check(received == (mode != Mode.REPLACE), "flag");
+            if (mode == Mode.REJECT) check(error instanceof RejectedExecutionException, "reject");
+            else if (broken) check(error != null && !(error instanceof CancellationException), "reader failure");
+            else if (mode == Mode.KEEP || mode == Mode.REPLACE) check(error == null, "unexpected " + error);
+            else check(error instanceof CancellationException, "cancel " + error);
+            if (skipped) check(table.getItems() == rows && !rows.getFirst().isMark()
+                    && table.getSelectionModel().getSelectedIndex() == 1, "unchanged");
+            else if (mode == Mode.CLOSE || mode == Mode.STALE) {
+                check(releases == 1 && writes == 0 && table.getItems() != rows, "terminal");
+                if (mode == Mode.STALE) check(table.getItems() == replacement, "stale");
+            } else if (recovery) {
+                if (mode == Mode.PARTIAL) check(rows.size() == 1, "partial page not reached");
+                if (mode == Mode.FAILURE) check(data.predicates().isEmpty(), "startup pre predicate");
+                check(table.getItems() != rows && table.getItems().isEmpty() && table.getSelectionModel().isEmpty()
+                        && adapter.emptyProperty().get(), "invalid");
+                adapter.markAll();
+                adapter.unMarkAll();
+                adapter.markRow(0);
+                check(submissions == 1 && competing == 0 && reads == 1, "retry");
+                new JInvFXFormController<>().onRefreshData(adapter);
+            } else verifyProjection();
+        });
+        if (recovery) {
+            Throwable second = result();
+            fx(() -> {
+                check(second == null && mutations == 1 && reads == 2 && callbacks == 2 && waits == 4
+                        && violations == 0 && changes == 0, "explicit recovery " + second);
+                verifyProjection();
+            });
+        }
+        fx(adapter::close);
+        check(releases == 1, "marker");
+    }
+
+    public static void main(String[] args) throws Exception {
+        Platform.startup(() -> {});
+        try {
+            fx(App::install);
+            for (var mode : Mode.values()) {
+                var create = new FutureTask<>(() -> new MarkSmoke(mode));
+                Platform.runLater(create);
+                var f = create.get(10, TimeUnit.SECONDS);
+                if (mode == Mode.LEGACY) f.legacy(); else f.exclusive();
+                System.out.println("PASS " + mode);
+            }
+        } finally {
+            ThreadPoolManager.getInstance().shutdown();
+            Platform.exit();
+        }
+    }
+}
